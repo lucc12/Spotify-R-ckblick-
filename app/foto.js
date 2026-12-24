@@ -25,7 +25,24 @@ export function gravur(quelle) {
     R.data[j] = R.data[j + 1] = R.data[j + 2] = klemm(0.5 + (f - 0.5) * 0.55 - a * 0.16) * 255; R.data[j + 3] = 255;
   }
   dg.putImageData(A, 0, 0); hg.putImageData(H, 0, 0); rg.putImageData(R, 0, 0);
-  return { dunkel, hell, relief };
+  return { dunkel, hell, relief, quelle: c }; // eigene Kopie, die Auswahl zeichnet später andere Fotos in dieselbe Fläche
+}
+
+// Rückseite: das Bild als Schallplatte. Eine einzige Rille von innen nach außen, hell wird sie breit, dunkel fast unsichtbar.
+export function platte(quelle) {
+  const N = 1024, [c, x] = flaeche(N, N), qw = quelle.width, qh = quelle.height, s = Math.min(qw, qh); x.imageSmoothingQuality = 'high'; x.drawImage(quelle, (qw - s) / 2, (qh - s) / 2, s, s, 0, 0, N, N);
+  const roh = grau(c), klein = (w) => { const [a, g] = flaeche(w, w), [b, h] = flaeche(w * 4, w * 4), [d, i] = flaeche(N, N); for (const q of [g, h, i]) q.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, w); h.drawImage(a, 0, 0, w * 4, w * 4); i.drawImage(b, 0, 0, N, N); return grau(d); }, weit = klein(12), form = klein(110);
+  const proben = []; for (let i = 0; i < roh.length; i += 97) proben.push(roh[i]); proben.sort((a, b) => a - b); const lo = proben[proben.length * 0.03 | 0], hi = Math.max(lo + 0.15, proben[proben.length * 0.97 | 0]);
+  const [z, g] = flaeche(N, N), D = g.createImageData(N, N), M = N / 2, P = 8.6;
+  for (let i = 0, y = 0; y < N; y++) for (let q = 0; q < N; q++, i++) {
+    const dx = q - M, dy = y - M, R = Math.hypot(dx, dy); let a = 0;
+    if (R < 478 && R > 15) {
+      const l = klemm((roh[i] + 0.3 * (roh[i] - weit[i]) + 0.55 * (roh[i] - form[i]) - lo) / (hi - lo)), u = R / P - Math.atan2(dy, dx) / (2 * Math.PI) + 0.35 * form[i], t = Math.abs(u - Math.floor(u) - 0.5) * 2;
+      a = klemm((0.1 + 0.8 * Math.pow(l, 1.12) - t) / 0.24 + 0.5) * (0.42 + 0.58 * l) * klemm((478 - R) / 3);
+    }
+    const j = i * 4; D.data[j] = D.data[j + 1] = D.data[j + 2] = a * 255; D.data[j + 3] = 255;
+  }
+  g.putImageData(D, 0, 0); return z;
 }
 export function toenen(maske, farbe) { const [c, g] = flaeche(maske.width, maske.height); g.drawImage(maske, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = farbe; g.fillRect(0, 0, c.width, c.height); return c; }
 
@@ -34,7 +51,7 @@ const fotos = new Map(), cover = new Map(), KEY = 'karten-foto-';
 const laden = (src) => new Promise((ok, nein) => { const b = new Image(); b.onload = () => ok(b); b.onerror = nein; b.src = src; });
 export const eigenesFoto = (name) => fotos.has(name);
 // Cover werden erst graviert, wenn die Karte gebraucht wird
-export function fotoVon(name) { if (fotos.has(name)) return fotos.get(name); const c = cover.get(name); if (!c) return undefined; if (!c.dunkel) { const [f, x] = flaeche(FB, FH), s = Math.max(FB / c.width, FH / c.height); x.imageSmoothingQuality = 'high'; x.drawImage(c, (FB - c.width * s) / 2, (FH - c.height * s) / 2, c.width * s, c.height * s); cover.set(name, gravur(f)); } return cover.get(name); }
+export function fotoVon(name) { if (fotos.has(name)) return fotos.get(name); const c = cover.get(name); if (!c) return undefined; if (!c.dunkel) { const [f, x] = flaeche(FB, FH), s = Math.max(FB / c.width, FH / c.height); x.imageSmoothingQuality = 'high'; x.drawImage(c, (FB - c.width * s) / 2, (FH - c.height * s) / 2, c.width * s, c.height * s); cover.set(name, { ...gravur(f), quelle: c }); } return cover.get(name); }
 export const coverSetzen = (name, bild) => cover.set(name, bild);
 export async function fotosLaden(namen) { for (const n of namen) { let s = null; try { s = localStorage.getItem(KEY + n); } catch {} if (s) try { fotos.set(n, gravur(await laden(s))); } catch {} } }
 export function fotoSetzen(name, canvas) { fotos.set(name, gravur(canvas)); try { localStorage.setItem(KEY + name, canvas.toDataURL('image/jpeg', 0.82)); return true; } catch { return false; } }
