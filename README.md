@@ -1,6 +1,8 @@
-# Rille
+# Metallify
 
-Dein Wochen- und Monatsrückblick für Spotify als Sammelkarten aus Metall. Der Name ist vorläufig.
+*engrave ur Tracks*
+
+Dein Wochen- und Monatsrückblick für Spotify als Sammelkarten aus Metall.
 
 ## So funktioniert es
 

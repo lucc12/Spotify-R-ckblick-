@@ -8,9 +8,9 @@ import { demoPlays } from './demo.js';
 
 const $ = (id) => document.getElementById(id), el = (tag, attr = {}, ...kinder) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attr)) k === 'text' ? (e.textContent = v) : k.startsWith('on') ? e.addEventListener(k.slice(2), v) : v === false || v == null ? 0 : e.setAttribute(k, v === true ? '' : v); e.append(...kinder.filter(Boolean)); return e; };
 const stufeVon = (p) => Object.keys(STUFEN).filter((s) => p >= STUFEN[s].ab).pop() || 'Stahl', naechste = (p) => Object.keys(STUFEN).find((s) => p < STUFEN[s].ab), zahl = (n) => n.toLocaleString('de-DE');
-const VORSCHAU = !!BSP.NAMEN; // die Ausgabe zum Anschauen, ohne Anmeldung
+const VORSCHAU = BSP.VORSCHAU; // die Ausgabe zum Anschauen, ohne Anmeldung
 
-let art = 'monat', z = zeitraum('monat'), rb = null, satz = [], B = null, bereich = 'karten', bild = null, konf = {}, q = { demo: true, plays: [], stand: null }, name = BSP.NAME;
+let art = 'monat', z = zeitraum('monat'), rb = null, satz = [], B = null, bereich = 'karten', bild = null, konf = {}, q = { demo: true, plays: [], stand: null };
 
 // ---------- Karten ----------
 function zeigKarte(i) {
@@ -56,7 +56,7 @@ function storybild() {
   g.fillStyle = '#000'; g.fillRect(0, 0, W, Hh); const v = g.createRadialGradient(W / 2, 900, 60, W / 2, 900, 900); v.addColorStop(0, '#2a2f32'); v.addColorStop(0.6, '#0c0e0f'); v.addColorStop(1, '#000'); g.fillStyle = v; g.fillRect(0, 0, W, Hh);
   g.drawImage(B.bild(W, Hh, { luft: 1.32, neig: [0.4, 0.16], y: -0.04 }), 0, 0);
   const T = '"Hanken Grotesk Variable", sans-serif', A = '"Barlow Condensed", sans-serif';
-  g.fillStyle = '#f3f5f5'; g.font = `800 112px ${A}`; g.fillText(z.mein, 84, 236); g.fillStyle = '#c3c9cb'; g.font = `600 40px ${T}`; g.fillText('Gehört auf Spotify', 84, 1800); g.fillText(name, W - 84 - g.measureText(name).width, 1800); return c;
+  g.fillStyle = '#f3f5f5'; g.font = `800 112px ${A}`; g.fillText(z.mein, 84, 236); g.fillStyle = '#c3c9cb'; g.font = `600 40px ${T}`; g.fillText('Gehört auf Spotify', 84, 1800); g.fillText(BSP.NAME, W - 84 - g.measureText(BSP.NAME).width, 1800); return c;
 }
 $('teilen').onclick = () => { if (B.beschaeftigt()) return; bild = storybild(); $('vorschau').src = bild.toDataURL('image/jpeg', 0.9); $('dlgtext').textContent = '1080 mal 1920 Pixel, passt genau in die Story.'; $('dlg').showModal(); };
 $('zu').onclick = () => $('dlg').close();
@@ -128,7 +128,7 @@ $('export').onchange = async () => { const f = [...$('export').files]; $('export
 
 function hinweis() {
   const h = $('hinweis'), s = q.stand, zeig = (t, k, f) => h.replaceChildren(el('p', { text: t }), k ? knopf(k, f || (() => konto())) : null); h.hidden = false;
-  if (VORSCHAU) { h.replaceChildren(el('h2', { text: 'Wie soll sie heißen?' }), el('div', { class: 'namen' }, ...BSP.NAMEN.map(([n, zei, warum]) => el('button', { type: 'button', onclick: () => spiele(n, zei) }, el('strong', { text: n }), el('span', { class: 'leise', text: warum })))), leise('Tipp auf einen Namen, dann startet die Öffnung damit.')); return; }
+  if (VORSCHAU) return zeig('Vorschau: Künstler und Songs sind echt, die Plays sind ausgedacht.', 'Öffnung noch mal ansehen', spiele);
   if (q.fehler) return zeig(q.fehler, 'Nochmal versuchen', () => location.reload());
   if (V.offenerCode()) return zeig('Fast fertig. Dein Code muss noch in den Tracker.', 'Code ansehen');
   if (q.demo) return zeig(V.schluessel() ? 'Der Tracker hat für dich noch nichts gezählt. Bis dahin siehst du Beispieldaten.' : 'Du siehst Beispieldaten. Künstler und Songs sind erfunden.', V.schluessel() ? 'Verbindung prüfen' : 'Mit Spotify verbinden');
@@ -146,9 +146,9 @@ $('leiste').onclick = (e) => { const b = e.target.closest('button'); if (b) geh(
 
 // ---------- Öffnung ----------
 const wurzel = document.documentElement;
-function spiele(n, zei) {
-  name = n; geh('karten'); scrollTo(0, 0); wurzel.classList.add('auftakt'); $('ueber').hidden = false; $('ueber').focus({ preventScroll: true });
-  B.auftakt(n, zei, () => { $('blitz').className = 'hell'; $('ueber').hidden = true; wurzel.classList.remove('auftakt'); bereit.then(() => { lade(); requestAnimationFrame(() => requestAnimationFrame(() => { $('blitz').className = ''; })); }); });
+function spiele() {
+  geh('karten'); scrollTo(0, 0); wurzel.classList.add('auftakt'); $('ueber').hidden = false; $('ueber').focus({ preventScroll: true });
+  B.auftakt(BSP.NAME, BSP.ZEICHEN, BSP.CLAIM, () => { $('blitz').className = 'hell'; $('ueber').hidden = true; wurzel.classList.remove('auftakt'); bereit.then(() => { lade(); requestAnimationFrame(() => requestAnimationFrame(() => { $('blitz').className = ''; })); }); });
 }
 $('ueber').onclick = () => B?.ueberspringen();
 
@@ -175,7 +175,7 @@ Promise.race([schriften, new Promise((r) => setTimeout(r, 2500))]).then(async ()
   $('drehen').onclick = () => { hoch(); B.umdrehen(); }; $('zurueck').onclick = () => B.geh(B.index - 1); $('weiter').onclick = () => B.geh(B.index + 1);
   $('oeffnen').onclick = () => { hoch(); B.pack([z.lang, `${art === 'woche' ? 'Wochenpack' : 'Monatspack'}, ${satz.length} ${satz.length === 1 ? 'Karte' : 'Karten'}`], () => zeigKarte(B.index)); };
   $('leinwand').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') B.geh(B.index - 1); else if (e.key === 'ArrowRight') B.geh(B.index + 1); else if (e.key === 'Enter' || e.key === ' ') B.umdrehen(); else return; e.preventDefault(); });
-  if (wurzel.classList.contains('auftakt')) { try { sessionStorage.setItem('auftakt', '1'); } catch {} spiele(BSP.NAME, BSP.ZEICHEN); } else { await bereit; lade(); }
+  if (wurzel.classList.contains('auftakt')) { try { sessionStorage.setItem('auftakt', '1'); } catch {} spiele(); } else { await bereit; lade(); }
   await bereit; $('laden').remove(); if (nachricht) { if (B.beschaeftigt()) B.ueberspringen(); konto(nachricht); }
 });
 // Kommt man später zurück, werden frische Plays nachgeladen
