@@ -2,12 +2,14 @@ import { buehne, STUFEN } from './karten.js';
 import { motiv, alsPfad } from './muster.js';
 import { ausschnitt, fotoVon, eigenesFoto, fotoSetzen, fotoWeg, fotosLaden, coverSetzen } from './foto.js';
 import { vorbereiten, zeitraum, zeitraeume, rueckblick, seltene, heute, zeit, dauer } from './statistik.js';
+import { storyKuenstler, storySongs, storyKarte } from './story.js';
+import { bildSuchen } from './bilder.js';
 import * as V from './verbindung.js';
 import * as BSP from './beispiel.js';
 import { demoPlays } from './demo.js';
 
 const $ = (id) => document.getElementById(id), el = (tag, attr = {}, ...kinder) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attr)) k === 'text' ? (e.textContent = v) : k.startsWith('on') ? e.addEventListener(k.slice(2), v) : v === false || v == null ? 0 : e.setAttribute(k, v === true ? '' : v); e.append(...kinder.filter(Boolean)); return e; };
-const stufeVon = (p) => Object.keys(STUFEN).filter((s) => p >= STUFEN[s].ab).pop() || 'Stahl', naechste = (p) => Object.keys(STUFEN).find((s) => p < STUFEN[s].ab), zahl = (n) => n.toLocaleString('de-DE');
+const ab = (s) => STUFEN[s].ab === 1 ? 1 : STUFEN[s].ab * (rb?.faktor || 1), stufeVon = (p) => Object.keys(STUFEN).filter((s) => p >= ab(s)).pop() || 'Stahl', naechste = (p) => Object.keys(STUFEN).find((s) => p < ab(s)), zahl = (n) => n.toLocaleString('de-DE');
 const VORSCHAU = BSP.VORSCHAU; // die Ausgabe zum Anschauen, ohne Anmeldung
 
 let art = 'monat', z = zeitraum('monat'), rb = null, satz = [], B = null, bereich = 'karten', bild = null, konf = {}, q = { demo: true, plays: [], stand: null };
@@ -18,13 +20,18 @@ function zeigKarte(i) {
   if (!k) { $('wer').textContent = 'Noch keine Karten'; $('stand').textContent = $('fort').textContent = ''; $('fortb').style.width = 0; $('zurueck').disabled = $('weiter').disabled = true; return; }
   const n = naechste(k.plays), echt = stufeVon(k.plays), s = B ? B.stufe() : echt;
   $('wer').textContent = k.name; $('stand').textContent = `Karte ${i + 1} von ${satz.length}`;
-  $('fort').textContent = s !== echt ? `Vorschau: So sieht deine Karte in ${s} aus.` : k.selten ? k.zeile : n ? `${echt}karte mit ${k.plays} Plays im ${k.monat}, noch ${STUFEN[n].ab - k.plays} bis ${n}` : `Höchste Stufe mit ${k.plays} Plays im ${k.monat}`;
-  $('fortb').style.width = (n ? k.plays / STUFEN[n].ab * 100 : 100) + '%'; $('zurueck').disabled = i === 0; $('weiter').disabled = i === satz.length - 1; $('foto').textContent = eigenesFoto(k.name) ? 'Foto ändern' : 'Foto eingravieren';
-  for (const b of $('stufen').children) b.setAttribute('aria-pressed', b.dataset.s === s); [...$('album').children].forEach((b, j) => b.setAttribute('aria-current', j === i));
+  $('fort').textContent = s !== echt ? `Vorschau: So sieht deine Karte in ${s} aus.` : k.selten ? k.zeile : n ? `${echt}karte mit ${zahl(k.plays)} ${k.plays === 1 ? 'Play' : 'Plays'} ${k.wo}, noch ${zahl(ab(n) - k.plays)} bis ${n}` : `Höchste Stufe mit ${zahl(k.plays)} Plays ${k.wo}`;
+  $('fortb').style.width = (n ? k.plays / ab(n) * 100 : 100) + '%'; $('zurueck').disabled = i === 0; $('weiter').disabled = i === satz.length - 1; $('foto').textContent = eigenesFoto(k.name) ? 'Foto ändern' : 'Foto eingravieren';
+  // Künstlerfoto von Spotify: unverändert, mit Link zurück
+  const sp = q.stand?.spotify?.[k.name], w = quelle(k.name); $('spfoto').hidden = !sp?.bild; if (sp?.bild) { $('spfoto').href = `https://open.spotify.com/artist/${sp.id}`; $('spfoto').setAttribute('aria-label', `${k.name} in Spotify öffnen`); $('spfoto').firstElementChild.src = sp.bild; }
+  $('quelle').hidden = !w; if (w) { $('quelle').href = w.seite || '#'; $('quelle').textContent = w.art === 'foto' ? `Foto: ${w.von}, ${w.lizenz}, Wikimedia Commons, bearbeitet` : 'Cover aus dem Cover Art Archive'; }
+  for (const b of $('stufen').children) { b.setAttribute('aria-pressed', b.dataset.s === s); b.lastElementChild.textContent = ab(b.dataset.s) === 1 ? 'ab 1 Play' : `ab ${zahl(ab(b.dataset.s))}`; } [...$('album').children].forEach((b, j) => b.setAttribute('aria-current', j === i));
 }
 $('stufen').replaceChildren(...Object.entries(STUFEN).map(([s, w]) => el('button', { type: 'button', 'data-s': s, 'aria-pressed': 'false', onclick: () => { if (satz.length) { hoch(); B?.zeigStufe(s); } } }, el('span', { text: s }), el('small', { text: w.ab === 1 ? 'ab 1 Play' : `ab ${w.ab}` }))));
 const hoch = () => { if (innerWidth < 940) $('buehne').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
+// Woher das gravierte Bild stammt. Ein eigenes Foto braucht keine Angabe.
+const gefunden = new Map(), quelle = (n) => eigenesFoto(n) || !fotoVon(n) ? null : gefunden.get(n) || q.stand?.bilder?.[n]?.quelle || null;
 let lauf = 0;
 function album() {
   const meins = ++lauf; $('albumtitel').textContent = satz.length === 1 ? 'Eine Karte hast du schon' : `${satz.length} Karten hast du schon`; $('sammlung').hidden = !satz.length;
@@ -37,32 +44,44 @@ function album() {
 
 function balken(ziel, werte) { const mx = Math.max(1, ...werte); ziel.replaceChildren(...werte.map((x) => el('i', { style: `height:${x / mx * 100}%${x ? '' : ';background:#33383b'}` }))); }
 function lade() {
-  rb = rueckblick(q.plays, z); satz = rb.karten; const liste = zeitraeume(art, q.plays);
-  $('zeitraum').replaceChildren(...liste.map((x) => el('option', { value: x.von, text: x.von === z.von ? z.name : x.lang, selected: x.von === z.von }))); $('zeitraum').value = z.von;
-  $('monat').setAttribute('aria-pressed', art === 'monat'); $('woche').setAttribute('aria-pressed', art === 'woche');
+  rb = rueckblick(q.plays, z); satz = rb.karten; const wahlen = (l) => l.map((x) => el('option', { value: `${x.art}:${x.von}`, text: x.art === z.art && x.von === z.von ? z.name : x.lang })), liste = zeitraeume(art, q.plays);
+  $('zeitraum').replaceChildren(el('optgroup', { label: art === 'woche' ? 'Wochen' : 'Monate' }, ...wahlen(liste)), el('optgroup', { label: 'Jahre' }, ...wahlen(zeitraeume('jahr', q.plays))), el('optgroup', { label: 'Alles' }, ...wahlen(zeitraeume('alles', q.plays)))); $('zeitraum').value = `${z.art}:${z.von}`;
+  $('monat').setAttribute('aria-pressed', z.art === 'monat'); $('woche').setAttribute('aria-pressed', z.art === 'woche');
   if (B) { album(); B.laden(satz, satz.map((k) => stufeVon(k.plays))); } zeigKarte(0);
   const d = rb.minutenVorher === null ? null : rb.minuten - rb.minutenVorher, spitze = rb.stunden.indexOf(Math.max(...rb.stunden));
-  $('rbtitel').textContent = z.mein; $('rbmin').textContent = zahl(rb.minuten); $('rbvor').textContent = 'Minuten Musik' + (d === null ? '' : `, ${zahl(Math.abs(d))} ${d < 0 ? 'weniger' : 'mehr'} als ${art === 'woche' ? 'in der Woche' : 'im Monat'} davor`);
+  $('rbtitel').textContent = z.mein; $('rbmin').textContent = zahl(rb.minuten); $('rbvor').textContent = 'Minuten Musik' + (d === null ? '' : `, ${zahl(Math.abs(d))} ${d < 0 ? 'weniger' : 'mehr'} als ${{ woche: 'in der Woche', monat: 'im Monat', jahr: 'im Jahr' }[z.art]} davor`);
   $('rbzahlen').replaceChildren(...[[zahl(rb.plays), 'Plays'], [zahl(rb.kuenstler), 'Künstler'], [zahl(rb.neu), 'neu entdeckt']].map(([a, b]) => el('div', {}, el('b', { class: 'zahl', text: a }), el('span', { class: 'leise', text: b })))); balken($('rbstd'), rb.stunden); $('rbuhr').textContent = rb.minuten ? `Am meisten hörst du gegen ${spitze} Uhr.` : 'Hier war es still.';
   $('selten').replaceChildren(...seltene(q.plays.filter((p) => p.t < z.bis), z).map((s) => el('div', {}, el('div', { class: 'zwei' }, el('strong', { text: s.name }), el('span', { class: 'leise', text: s.geschafft ? 'Freigeschaltet' : `${Math.min(s.stand, s.ziel)} von ${s.ziel}` })), el('p', { class: 'leise', text: s.text }), el('div', { class: 'balken' }, el('i', { style: `width:${Math.min(1, s.stand / s.ziel) * 100}%` })))));
-  songs();
+  songs(); nachladen();
 }
-function wechsel(neu, t) { art = neu; z = zeitraum(neu, t); lade(); }
-$('zeitraum').onchange = (e) => wechsel(art, Number(e.target.value) + 36e5);
+function wechsel(neu, t) { if (neu === 'woche' || neu === 'monat') art = neu; z = zeitraum(neu, t, q.plays[0]?.t); lade(); }
+$('zeitraum').onchange = (e) => { const [a, v] = e.target.value.split(':'); a === 'alles' ? wechsel(a, Date.now()) : wechsel(a, Number(v) + 36e5); };
+
+// Fehlt zu einer Karte ein Bild, sucht das Gerät selbst danach
+let suche = 0;
+async function nachladen() {
+  const meins = ++suche; if (q.demo) return; let neu = false; const fehlt = satz.filter((k) => !k.selten && !fotoVon(k.name));
+  for (const k of fehlt) {
+    if (meins !== suche) return; if (fotoVon(k.name)) continue; let e = await V.bildLesen(k.name);
+    if (!e || (!e.daten && Date.now() - e.t > 7 * 864e5)) { const s = q.plays.filter((p) => p.von.includes(k.name)), alben = [...new Set(s.filter((p) => p.von[0] === k.name).map((p) => p.album).filter(Boolean))]; try { const b = await bildSuchen({ name: k.name, alben, lieder: k.songs }); e = { t: Date.now(), daten: b?.daten || null, quelle: b?.quelle }; await V.bildMerken(k.name, e); } catch { continue; } }
+    if (!e.daten || meins !== suche) continue; try { coverSetzen(k.name, await createImageBitmap(new Blob([e.daten]))); } catch { continue; } if (e.quelle) gefunden.set(k.name, e.quelle); neu = true; const i = satz.indexOf(k); if (B && i >= 0) { B.praegen(i); if (i === B.index) zeigKarte(i); }
+  }
+  if (neu && meins === suche) album();
+}
 
 // ---------- Bild für die Story ----------
+let story = 'kuenstler';
 function storybild() {
-  const W = 1080, Hh = 1920, c = document.createElement('canvas'), g = c.getContext('2d'); c.width = W; c.height = Hh;
-  g.fillStyle = '#000'; g.fillRect(0, 0, W, Hh); const v = g.createRadialGradient(W / 2, 900, 60, W / 2, 900, 900); v.addColorStop(0, '#2a2f32'); v.addColorStop(0.6, '#0c0e0f'); v.addColorStop(1, '#000'); g.fillStyle = v; g.fillRect(0, 0, W, Hh);
-  g.drawImage(B.bild(W, Hh, { luft: 1.32, neig: [0.4, 0.16], y: -0.04 }), 0, 0);
-  const T = '"Hanken Grotesk Variable", sans-serif', A = '"Barlow Condensed", sans-serif';
-  g.fillStyle = '#f3f5f5'; g.font = `800 112px ${A}`; g.fillText(z.mein, 84, 236); g.fillStyle = '#c3c9cb'; g.font = `600 40px ${T}`; g.fillText('Gehört auf Spotify', 84, 1800); g.fillText(BSP.NAME, W - 84 - g.measureText(BSP.NAME).width, 1800); return c;
+  const namen = story === 'songs' ? rb.songs.slice(0, 5).map((x) => x.von[0]) : story === 'karte' ? [satz[B.index].name] : rb.top.map((x) => x.name), quellen = [...new Set(namen.map(quelle).filter((x) => x?.art === 'foto').map((x) => `${x.von} (${x.lizenz})`))];
+  return { kuenstler: storyKuenstler, songs: storySongs, karte: storyKarte }[story]({ z, rb, satz, B, karte: satz[B.index], name: BSP.NAME, claim: BSP.CLAIM, quellen });
 }
-$('teilen').onclick = () => { if (B.beschaeftigt()) return; bild = storybild(); $('vorschau').src = bild.toDataURL('image/jpeg', 0.9); $('dlgtext').textContent = '1080 mal 1920 Pixel, passt genau in die Story.'; $('dlg').showModal(); };
+function zeigStory() { bild = storybild(); $('vorschau').src = bild.toDataURL('image/jpeg', 0.9); $('dlgtext').textContent = '1080 mal 1920 Pixel, passt genau in die Story.'; for (const b of $('storywahl').children) b.setAttribute('aria-pressed', b.dataset.v === story); }
+$('teilen').onclick = () => { if (B.beschaeftigt()) return; zeigStory(); $('dlg').showModal(); };
+$('storywahl').onclick = (e) => { const b = e.target.closest('button'); if (b) { story = b.dataset.v; zeigStory(); } };
 $('zu').onclick = () => $('dlg').close();
 let speicher = null; globalThis.claude?.use?.('downloads').then((d) => { speicher = d; }).catch(() => {});
 $('sichern').onclick = () => bild.toBlob(async (blob) => {
-  const filename = `karte-${satz[B.index].name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`, datei = new File([blob], filename, { type: 'image/png' });
+  const filename = `metallify-${story}-${z.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`, datei = new File([blob], filename, { type: 'image/png' });
   try { if (speicher) await speicher.save({ filename, data: blob }); else if (globalThis.claude) throw 0; else if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [datei] })) { try { await navigator.share({ files: [datei] }); } catch (e) { if (e.name === 'AbortError') return; throw e; } } else el('a', { href: URL.createObjectURL(blob), download: filename }).click(); $('dlgtext').textContent = 'Fertig.'; }
   catch { $('dlgtext').textContent = 'Speichern ging hier nicht. Halte das Bild gedrückt, um es zu sichern.'; }
 }, 'image/png');
@@ -85,12 +104,18 @@ function zeigHeute() {
 $('zielwahl').onchange = (e) => { V.merk.setz('ziel', e.target.value); zeigHeute(); };
 
 // ---------- Songs ----------
-let sicht = 'plays';
+let sicht = 'plays', mehr = 100;
+function verlauf() {
+  const l = rb.liste, teil = l.slice(-mehr).reverse(), aus = []; let tag = '';
+  for (const p of teil) { const d = new Date(p.t), t = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); if (t !== tag) aus.push(el('li', { class: 'tag' }, el('h3', { text: (tag = t) }))); aus.push(el('li', { class: 'play' }, el('span', { class: 'leise', text: d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }), el(p.id ? 'a' : 'div', p.id ? { href: `https://open.spotify.com/track/${p.id}`, target: '_blank', rel: 'noopener' } : {}, el('strong', { text: p.titel }), el('br'), el('span', { class: 'leise', text: p.von.join(', ') })))); }
+  if (l.length > mehr) aus.push(el('li', { class: 'mehr' }, el('button', { type: 'button', class: 'knopf', text: `Ältere zeigen, noch ${zahl(l.length - mehr)}`, onclick: () => { mehr += 200; verlauf(); } })));
+  $('songtitel').textContent = `${z.name}: ${zahl(l.length)} ${l.length === 1 ? 'Play' : 'Plays'}`; $('songtext').textContent = l.length ? 'Jeder einzelne Song, der neueste zuerst.' : 'In diesem Zeitraum ist nichts gelaufen.'; $('songs').replaceChildren(...aus);
+}
 function songs() {
+  for (const b of $('sort').children) b.setAttribute('aria-pressed', b.dataset.k === sicht); mehr = 100; if (sicht === 'verlauf') return verlauf();
   const l = rb.songs.filter((s) => sicht === 'neu' ? s.neu : sicht === 'dauer' ? s.dauer : true).sort((a, b) => sicht === 'sek' ? b.sek - a.sek : sicht === 'neu' ? b.erst - a.erst : sicht === 'dauer' ? b.tage - a.tage : b.plays - a.plays || b.sek - a.sek).slice(0, 50), wert = (s) => sicht === 'sek' ? `${Math.round(s.sek / 60)} Min.` : sicht === 'dauer' ? `${s.tage} Tage` : `${s.plays} ${s.plays === 1 ? 'Play' : 'Plays'}`;
   $('songtitel').textContent = `${z.name}: ${zahl(rb.songs.length)} ${rb.songs.length === 1 ? 'Song' : 'Songs'}`; $('songtext').textContent = l.length ? { plays: '', sek: '', neu: 'Zum ersten Mal in diesem Zeitraum gehört.', dauer: 'An mindestens zehn verschiedenen Tagen gehört.' }[sicht] : { neu: 'Nichts Neues dabei. Der Tracker braucht zwei Wochen, bis er Neues erkennt.', dauer: 'Noch kein Song an zehn verschiedenen Tagen.' }[sicht] || 'In diesem Zeitraum ist nichts gelaufen.';
   $('songs').replaceChildren(...l.map((s, i) => el('li', {}, el('span', { class: 'zahl', text: String(i + 1) }), el(s.id ? 'a' : 'div', s.id ? { href: `https://open.spotify.com/track/${s.id}`, target: '_blank', rel: 'noopener' } : {}, el('strong', { text: s.titel }), el('br'), el('span', { class: 'leise', text: s.von.join(', ') })), el('span', { class: 'leise', text: wert(s) }))));
-  for (const b of $('sort').children) b.setAttribute('aria-pressed', b.dataset.k === sicht);
 }
 $('sort').onclick = (e) => { const b = e.target.closest('button'); if (b) { sicht = b.dataset.k; songs(); } };
 
@@ -118,7 +143,7 @@ function konto(meldung) {
     if (!V.schluessel()) teile.push(leise('Einmal bei Spotify anmelden, dann zählt der Tracker jede Stunde mit. Die App darf nur lesen, was du zuletzt gehört hast.'), feld('kname', 'Dein Name'), knopf('Mit Spotify anmelden', () => { const n = $('kname').value; if (!n.trim()) return konto('Trag zuerst deinen Namen ein.'); V.anmelden(konf, n); }, true), feld('kgeraet', 'Schon auf einem anderen Gerät verbunden? Link von dort einfügen'), knopf('Dieses Gerät dazunehmen', () => { V.schluesselSetzen($('kgeraet').value) ? location.reload() : konto('Das ist kein gültiger Link. Kopiere ihn auf dem anderen Gerät noch einmal.'); }));
     else teile.push(leise(q.stand ? `Verbunden als ${q.stand.name}. Letzter Abruf: ${new Date(q.stand.zuletzt * 1000).toLocaleString('de-DE', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} Uhr.` : 'Für diesen Schlüssel gibt es noch keine Daten. Melde dich an oder warte kurz, bis der Tracker gelaufen ist.'),
       el('div', {}, el('strong', { text: 'Auf iPad oder Handy öffnen' }), leise('Öffne diesen Link auf dem anderen Gerät. Wer ihn hat, sieht deinen Hörverlauf, also nicht weitergeben.')), knopf('Link kopieren', (e) => kopiere(V.geraeteLink(), e.currentTarget)),
-      el('div', {}, el('strong', { text: 'Ältere Jahre dazuholen' }), leise('Fordere bei Spotify deine Daten an und wähl hier die ZIP-Datei aus der E-Mail. Sie bleibt auf diesem Gerät.')), knopf('Datenexport einlesen', () => $('export').click()), link('Daten bei Spotify anfordern', 'https://www.spotify.com/account/privacy/'),
+      el('div', {}, el('strong', { text: 'Ältere Jahre dazuholen' }), leise('Fordere bei Spotify die „Erweiterte Streaming-Historie“ an, die reicht bis zu deinem ersten Song. Die ZIP-Datei aus der E-Mail wählst du dann hier aus. Sie bleibt auf diesem Gerät.')), knopf('Datenexport einlesen', () => $('export').click()), link('Daten bei Spotify anfordern', 'https://www.spotify.com/account/privacy/'),
       knopf('Neu bei Spotify anmelden', () => V.anmelden(konf, q.stand?.name || 'Ich')), el('button', { type: 'button', class: 'text', text: 'Von diesem Gerät abmelden', onclick: () => { V.abmelden(); V.exportWeg(); location.reload(); } }));
   }
   d.replaceChildren(...teile); if (!$('konto').open) $('konto').showModal();
@@ -156,7 +181,7 @@ $('ueber').onclick = () => B?.ueberspringen();
 async function holen(erst = true) {
   const alt = await V.exportLesen();
   if (!VORSCHAU && V.schluessel() && konf.repo) try {
-    const d = await V.laden(konf); if (d && (d.plays.length || alt.length)) { q = { demo: false, plays: vorbereiten(V.zusammen(d.plays, alt)), stand: d.stand }; if (erst) d.bilder(Object.keys(d.stand.bilder)).then((l) => { if (!l.length) return; coverSetzen(l); if (B && satz.length) { satz.forEach((k, i) => { if (i !== B.index) B.praegen(i); }); if (!B.beschaeftigt()) B.praegen(B.index); album(); } }); return; }
+    const d = await V.laden(konf); if (d && (d.plays.length || alt.length)) { q = { demo: false, plays: vorbereiten(V.zusammen(d.plays, alt)), stand: d.stand }; if (erst) d.bilder(Object.keys(d.stand.bilder)).then((l) => { if (!l.length) return; for (const [n, b] of l) coverSetzen(n, b); if (B && satz.length) { satz.forEach((k, i) => { if (i !== B.index) B.praegen(i); }); if (!B.beschaeftigt()) B.praegen(B.index); zeigKarte(B.index); album(); } }); return; }
     if (d) q.stand = d.stand;
   } catch (e) { q.fehler = e instanceof TypeError ? 'Keine Verbindung. Prüf dein Internet.' : e.message; }
   if (alt.length && !VORSCHAU) q = { ...q, demo: false, plays: vorbereiten(alt) }; else q = { ...q, demo: true, plays: vorbereiten(demoPlays(BSP.LIEDER)) };
@@ -173,7 +198,7 @@ Promise.race([schriften, new Promise((r) => setTimeout(r, 2500))]).then(async ()
   globalThis.__B = B;
   $('woche').onclick = () => wechsel('woche', Math.min(z.bis - 1, Date.now())); $('monat').onclick = () => wechsel('monat', Math.min(z.bis - 1, Date.now()));
   $('drehen').onclick = () => { hoch(); B.umdrehen(); }; $('zurueck').onclick = () => B.geh(B.index - 1); $('weiter').onclick = () => B.geh(B.index + 1);
-  $('oeffnen').onclick = () => { hoch(); B.pack([z.lang, `${art === 'woche' ? 'Wochenpack' : 'Monatspack'}, ${satz.length} ${satz.length === 1 ? 'Karte' : 'Karten'}`], () => zeigKarte(B.index)); };
+  $('oeffnen').onclick = () => { hoch(); B.pack([z.lang, `${{ woche: 'Wochenpack', monat: 'Monatspack', jahr: 'Jahrespack', alles: 'Alles drin' }[z.art]}, ${satz.length} ${satz.length === 1 ? 'Karte' : 'Karten'}`], () => zeigKarte(B.index)); };
   $('leinwand').addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') B.geh(B.index - 1); else if (e.key === 'ArrowRight') B.geh(B.index + 1); else if (e.key === 'Enter' || e.key === ' ') B.umdrehen(); else return; e.preventDefault(); });
   if (wurzel.classList.contains('auftakt')) { try { sessionStorage.setItem('auftakt', '1'); } catch {} spiele(); } else { await bereit; lade(); }
   await bereit; $('laden').remove(); if (nachricht) { if (B.beschaeftigt()) B.ueberspringen(); konto(nachricht); }

@@ -4,11 +4,11 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tresor, zu, auf, codeLesen, kennung } from './krypto.mjs';
+import { bildSuchen, gleich } from '../app/bilder.js';
 
 const MAX_PERSONEN = 5; // Grenze von Spotify für private Apps
 const TAG = 86400;
 const schlaf = (ms) => new Promise((r) => setTimeout(r, ms));
-const gleich = (s) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
 
 export class Ablage {
   constructor(ordner, t) { this.o = ordner; this.t = t; mkdirSync(join(ordner, 'tresor'), { recursive: true }); }
@@ -41,6 +41,7 @@ export function einsortieren(ablage, id, k, stand, items) {
   const monate = new Map(); let neu = 0;
   for (const { track, played_at } of items) {
     if (!track?.name || !track.artists?.length || !played_at) continue;
+    for (const a of track.artists) if (a.id) (stand.spotify[a.name] ||= {}).id = a.id;
     const t = Math.floor(Date.parse(played_at) / 1000), m = played_at.slice(0, 7), lied = track.id || track.uri || `${track.name}|${track.artists[0].name}`;
     if (!monate.has(m)) monate.set(m, ablage.lies(id, k, m + '.bin', { lieder: {}, plays: [] }));
     const d = monate.get(m); if (d.plays.some((p) => p[0] === t)) continue;
@@ -51,29 +52,35 @@ export function einsortieren(ablage, id, k, stand, items) {
   stand.monate.sort(); return neu;
 }
 
-function spitze(ablage, id, k, stand) {
-  const zahl = new Map(), alben = new Map(), bekannt = new Set();
-  for (const m of stand.monate) for (const l of Object.values(ablage.lies(id, k, m + '.bin').lieder)) l[1].forEach((a) => bekannt.add(gleich(a)));
-  const d = ablage.lies(id, k, stand.monate.at(-1) + '.bin', { lieder: {}, plays: [] });
-  for (const [, l] of d.plays) { const [, von, album] = d.lieder[l]; for (const a of von) zahl.set(a, (zahl.get(a) || 0) + 1); if (album) { const s = alben.get(von[0]) || alben.set(von[0], new Map()).get(von[0]); s.set(album, (s.get(album) || 0) + 1); } }
-  const liste = [...zahl].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name]) => ({ name, album: [...(alben.get(name) || [])].sort((a, b) => b[1] - a[1])[0]?.[0] }));
-  return { liste, bekannt };
+// Wer in den letzten Monaten oder insgesamt vorne liegt, mit den meistgehörten Alben und Songs
+export function spitze(ablage, id, k, stand, jetzt) {
+  const bekannt = new Set(), gesamt = new Map(), monat = new Map(), woche = new Map(), alben = new Map(), lieder = new Map(), plus = (m, a, b) => { if (!m.has(a)) m.set(a, new Map()); m.get(a).set(b, (m.get(a).get(b) || 0) + 1); }, eins = (m, a) => m.set(a, (m.get(a) || 0) + 1), top = (m, n) => [...(m || [])].sort((a, b) => b[1] - a[1]).slice(0, n).map((x) => x[0]);
+  const monate = stand.monate.map((m) => ablage.lies(id, k, m + '.bin', { lieder: {}, plays: [] }));
+  monate.forEach((d, i) => { for (const [t, l] of d.plays) { const [titel, von, album] = d.lieder[l]; for (const a of von) { bekannt.add(gleich(a)); eins(gesamt, a); if (i === monate.length - 1) eins(monat, a); if (jetzt - t < 8 * TAG) eins(woche, a); plus(lieder, a, titel); } if (album) plus(alben, von[0], album); } });
+  const namen = [...new Set([...top(monat, 15), ...top(woche, 15), ...monate.slice(-3, -1).flatMap((d) => { const m = new Map(); for (const [, l] of d.plays) for (const a of d.lieder[l][1]) eins(m, a); return top(m, 12); }), ...top(gesamt, 15)])];
+  return { bekannt, liste: namen.map((name) => ({ name, alben: top(alben.get(name), 3), lieder: top(lieder.get(name), 2) })) };
 }
 
-// Cover kommen aus dem Cover Art Archive, nicht von Spotify: Spotify verbietet das Bearbeiten.
+// Bilder kommen nicht von Spotify: Spotify verbietet das Bearbeiten.
 export async function cover(ablage, id, k, stand, liste, jetzt, kontakt) {
-  const kopf = { 'user-agent': `Kartenapp/1.0 (${kontakt})`, accept: 'application/json' }; let anfragen = 0;
-  for (const { name, album } of liste) {
-    const alt = stand.bilder[name]; if (!album || anfragen >= 6 || (alt && alt.album === album && (alt.datei || jetzt - alt.t < 30 * TAG))) continue;
-    anfragen++; await schlaf(1100 * (cover.pause ?? 1));
+  const kopf = { 'user-agent': `Metallify/1.1 (${kontakt})` }, ende = Date.now() + 4 * 6e4; let neu = 0, fehlt = 0;
+  for (const x of liste) {
+    const alt = stand.bilder[x.name]; if (alt && (alt.datei || (alt.v === 2 && jetzt - alt.t < 14 * TAG))) continue; if (Date.now() > ende) break;
     try {
-      const kurz = album.replace(/\s*[([].*$/, '').replace(/ - (Single|EP)$/i, '') || album, esc = (s) => s.replace(/(["\\])/g, '\\$1');
-      const r = await hol('https://musicbrainz.org/ws/2/release-group?' + new URLSearchParams({ query: `releasegroup:"${esc(kurz)}" AND artist:"${esc(name)}"`, fmt: 'json', limit: '5' }), { headers: kopf }); if (!r.ok) continue;
-      const fund = ((await r.json())['release-groups'] || []).find((g) => gleich(g.title) === gleich(kurz) && g['artist-credit']?.some((a) => gleich(a.name) === gleich(name)));
-      let datei = null;
-      if (fund) { const b = await hol(`https://coverartarchive.org/release-group/${fund.id}/front-500`, { headers: { 'user-agent': kopf['user-agent'] } }); if (b.ok) { const roh = Buffer.from(await b.arrayBuffer()); if (roh.length < 1.5e6) { datei = 'bild-' + createHash('sha256').update(name).digest('hex').slice(0, 12) + '.bin'; ablage.schreib(id, k, datei, roh); } } else if (b.status !== 404) continue; }
-      stand.bilder[name] = { album, datei, t: jetzt };
-    } catch (e) { console.log('  Cover übersprungen:', e.name); }
+      const b = await bildSuchen(x, { hol, kopf, pause: () => schlaf(1100 * (cover.pause ?? 1)) }); let datei = null;
+      if (b && b.daten.byteLength < 2e6) { datei = 'bild-' + createHash('sha256').update(x.name).digest('hex').slice(0, 12) + '.bin'; ablage.schreib(id, k, datei, Buffer.from(b.daten)); neu++; } else fehlt++;
+      stand.bilder[x.name] = { v: 2, datei, t: jetzt, ...(datei ? { quelle: b.quelle } : {}) };
+    } catch (e) { console.log('  Bild übersprungen:', e.message.slice(0, 60)); }
+  }
+  if (neu || fehlt) console.log(`  Bilder: ${neu} gefunden, ${fehlt} ohne Treffer`);
+}
+
+// Das Künstlerfoto von Spotify zeigt die App unverändert neben der Karte. Gespeichert wird nur die Adresse.
+export async function fotos(stand, liste, jetzt, token) {
+  let n = 0; for (const { name } of liste) {
+    const s = stand.spotify[name]; if (!s?.id || (s.t && jetzt - s.t < 20 * TAG) || n >= 40) continue; n++;
+    const r = await hol(`https://api.spotify.com/v1/artists/${s.id}`, { headers: { authorization: `Bearer ${token}` } }, 1); if (r.status === 404) { s.t = jetzt; continue; } if (!r.ok) { console.log('  Künstlerfotos: Spotify antwortet mit', r.status); break; }
+    const b = ((await r.json()).images || []).filter((i) => i.url).sort((a, c) => (a.width || 0) - (c.width || 0)); s.bild = (b.find((i) => i.width >= 160) || b.at(-1))?.url || null; s.t = jetzt;
   }
 }
 
@@ -93,13 +100,13 @@ export async function lauf({ ordner, geheim, clientId, lastfm, kontakt, jetzt = 
   for (const [i, id] of ids.entries()) {
     let z, k, stand;
     try { z = ablage.zugang(id); k = Buffer.from(z.schluessel, 'base64url'); stand = ablage.lies(id, k, 'stand.bin', { v: 1, monate: [], bilder: {} }); } catch { console.log(`Person ${i + 1}: Daten nicht lesbar. Wurde das Secret TRESOR geändert?`); pannen++; continue; }
-    Object.assign(stand, { name: z.name, verbunden: z.verbunden });
+    Object.assign(stand, { name: z.name, verbunden: z.verbunden }); stand.spotify ||= {};
     try {
       const token = await erneuern(ablage, id, z, clientId), r = await hol('https://api.spotify.com/v1/me/player/recently-played?limit=50', { headers: { authorization: `Bearer ${token}` } });
       if (!r.ok) { const e = new Error(`Spotify antwortet mit ${r.status}`); e.gesperrt = r.status === 403; throw e; }
       const neu = einsortieren(ablage, id, k, stand, (await r.json()).items || []); stand.zuletzt = jetzt; stand.problem = null;
       console.log(`Person ${i + 1}: ${neu} neue Plays`); // keine Namen: das Protokoll ist öffentlich
-      if (stand.monate.length) { const { liste, bekannt } = spitze(ablage, id, k, stand); await cover(ablage, id, k, stand, liste, jetzt, kontakt); await aehnliche(stand, liste, bekannt, jetzt, lastfm); }
+      if (stand.monate.length) { const { liste, bekannt } = spitze(ablage, id, k, stand, jetzt); await fotos(stand, liste, jetzt, token); await cover(ablage, id, k, stand, liste, jetzt, kontakt); await aehnliche(stand, liste, bekannt, jetzt, lastfm); }
     } catch (e) { stand.problem = e.abgelaufen ? 'neu anmelden' : e.gesperrt ? 'nicht freigeschaltet' : 'gestört'; console.log(`Person ${i + 1}: ${e.message}`); if (!e.abgelaufen) pannen++; }
     ablage.schreib(id, k, 'stand.bin', stand);
   }

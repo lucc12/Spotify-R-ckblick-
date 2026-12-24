@@ -20,9 +20,16 @@ function welt({ items, abgelaufen = false, status = 200 }) {
   globalThis.fetch = async (url, opt = {}) => {
     url = String(url); w.aufrufe.push(url); const j = (o, s = 200) => new Response(JSON.stringify(o), { status: s });
     if (url.startsWith('https://accounts.spotify.com')) { const r = opt.body.get('refresh_token'); if (abgelaufen || r !== w.token) return j({ error: 'invalid_grant' }, 400); w.token = 'r' + (Number(r.slice(1)) + 1); return j({ access_token: 'zugriff', refresh_token: w.token }); }
-    if (url.startsWith('https://api.spotify.com')) return j({ items }, status);
-    if (url.startsWith('https://musicbrainz.org')) return j({ 'release-groups': url.includes('Nacht') ? [{ id: 'falsch', title: 'Nachts', 'artist-credit': [{ name: 'Mira' }] }, { id: 'gut', title: 'Nacht', 'artist-credit': [{ name: 'Mira' }] }] : [] });
-    if (url.startsWith('https://coverartarchive.org')) { assert.match(url, /\/gut\//); return new Response(PNG); }
+    if (url.includes('recently-played')) return j({ items }, status);
+    if (url.startsWith('https://api.spotify.com/v1/artists/')) return j({ images: [{ url: 'https://i.scdn.co/image/gross', width: 640 }, { url: 'https://i.scdn.co/image/klein', width: 160 }] });
+    if (url.startsWith('https://musicbrainz.org')) { const u = new URL(url), qs = u.searchParams.get('query') || '', mira = [{ name: 'Mira', artist: { id: 'mira', name: 'Mira' } }], kalt = [{ name: 'Kalt', artist: { id: 'kalt', name: 'Kalt' } }];
+      if (u.pathname.endsWith('/release-group')) return j({ 'release-groups': qs.includes('Nacht') ? [{ id: 'falsch', title: 'Nachts', 'artist-credit': mira }, { id: 'gut', title: 'Nacht', 'artist-credit': mira }] : [] });
+      if (u.pathname.endsWith('/recording')) return j({ recordings: qs.includes('Laut') && qs.includes('Kalt') ? [{ title: 'Laut', 'artist-credit': [{ name: 'Namensvetter', artist: { id: 'x', name: 'Namensvetter' } }], releases: [{ 'release-group': { id: 'falsch' } }] }, { title: 'Laut', 'artist-credit': kalt, releases: [{ 'release-group': { id: 'leer' } }] }] : [] });
+      return j({ relations: [{ type: 'wikidata', url: { resource: 'https://www.wikidata.org/wiki/Q1' } }] }); }
+    if (url.startsWith('https://www.wikidata.org')) return j({ claims: { P18: [{ mainsnak: { datavalue: { value: 'Kalt.jpg' } } }] } });
+    if (url.startsWith('https://commons.wikimedia.org')) return j({ query: { pages: { 1: { imageinfo: [{ thumburl: 'https://upload.wikimedia.org/k.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Kalt.jpg', extmetadata: { LicenseShortName: { value: w.lizenz || 'CC BY-SA 4.0' }, Artist: { value: '<a href="x">Ina Foto</a>' } } }] } } } });
+    if (url.startsWith('https://upload.wikimedia.org')) return new Response(PNG);
+    if (url.startsWith('https://coverartarchive.org')) { assert.match(url, /\/(gut|leer)\//); return url.includes('/gut/') ? new Response(PNG) : new Response('', { status: 404 }); }
     if (url.startsWith('https://ws.audioscrobbler.com')) return j({ similarartists: { artist: [{ name: 'Kalt', match: '1' }, { name: 'Neu Hier', match: '0.8' }] } });
     throw new Error('unerwartet: ' + url);
   };
@@ -41,13 +48,15 @@ test('Ganzer Weg: Code aus der App, Tracker, zurück in die App', async () => {
   speicher.set('karten-schluessel', K); globalThis.fetch = async (u) => { const p = join(o.ordner, String(u).replace('https://daten/', '')); return existsSync(p) ? new Response(readFileSync(p)) : new Response('', { status: 404 }); };
   globalThis.createImageBitmap = async (b) => Buffer.from(await b.arrayBuffer()); const d = await V.laden({ daten: 'https://daten' });
   assert.deepEqual(d.plays.map((p) => [p.titel, p.von, p.sek]), [['Leise', ['Mira'], 200], ['Laut', ['Kalt', 'Mira'], 120]]); assert.equal(d.stand.name, 'Lea'); assert.deepEqual(d.stand.aehnlich.liste.map((x) => x.name), ['Neu Hier']);
-  assert.equal(d.stand.bilder.Mira, undefined, 'im Dezember lief kein Album von Mira selbst');
 });
-test('Cover: nur bei genauem Treffer, dann verschlüsselt abgelegt', async () => {
-  const o = neu(); await verbinden({ ...o, code: await code() }); welt({ items: [song(A, 'Leise', ['Mira'], 'Nacht (Deluxe)', 200, '2026-12-03T20:00:00Z'), song(B, 'Laut', ['Kalt'], 'Einzeln', 120, '2026-12-03T21:00:00Z')] }); await lauf(o);
+test('Bilder: Album, sonst freies Foto mit Nachweis, Namensvetter nie', async () => {
+  const o = neu(); await verbinden({ ...o, code: await code() }); const s = song(B, 'Laut', ['Kalt'], 'Einzeln', 120, '2026-12-03T21:00:00Z'); s.track.artists[0].id = 'kid'; welt({ items: [song(A, 'Leise', ['Mira'], 'Nacht (Deluxe)', 200, '2026-12-03T20:00:00Z'), s, song('C'.repeat(22), 'Fremd', ['Unbekannt'], 'Nix', 100, '2026-12-03T22:00:00Z')] }); await lauf(o);
   globalThis.fetch = async (u) => { const p = join(o.ordner, String(u).replace('https://daten/', '')); return existsSync(p) ? new Response(readFileSync(p)) : new Response('', { status: 404 }); }; const d = await V.laden({ daten: 'https://daten' });
-  assert.equal(d.stand.bilder.Kalt.datei, null); const [[n, b]] = await d.bilder(['Mira', 'Kalt']); assert.equal(n, 'Mira'); assert.ok(b.equals(PNG));
+  assert.equal(d.stand.bilder.Mira.quelle.art, 'cover'); assert.deepEqual(d.stand.bilder.Kalt.quelle, { art: 'foto', von: 'Ina Foto', lizenz: 'CC BY-SA 4.0', seite: 'https://commons.wikimedia.org/wiki/File:Kalt.jpg' }); assert.equal(d.stand.bilder.Unbekannt.datei, null);
+  assert.equal(d.stand.spotify.Kalt.bild, 'https://i.scdn.co/image/klein'); const b = await d.bilder(['Mira', 'Kalt', 'Unbekannt']); assert.deepEqual(b.map((x) => x[0]), ['Mira', 'Kalt']); assert.ok(b[0][1].equals(PNG));
 });
+test('Fotos ohne Bearbeitungsrecht bleiben draußen', async () => { const w = welt({ items: [] }); w.lizenz = 'CC BY-ND 4.0'; const { bildSuchen } = await import('../app/bilder.js'); assert.equal(await bildSuchen({ name: 'Kalt', lieder: ['Laut'] }, { hol: fetch, pause: async () => {} }), null); });
+test('Jahr und Gesamt', () => { const l = []; for (let i = 0; i < 300; i++) l.push(p(+new Date(2025, 5, 1 + i, 20), 'a' + i % 7, ['x'])); const t = am(24, 12), g = S.rueckblick(l, S.zeitraum('alles', t, l[0].t)); assert.equal(g.plays, 300); assert.equal(g.faktor, 10); assert.equal(g.neu, 0); assert.equal(g.karten[0].wo, 'insgesamt'); assert.equal(S.zeitraeume('jahr', l, t).length, 2); assert.equal(S.rueckblick(l, S.zeitraum('jahr', +new Date(2025, 7, 1))).plays, 214); });
 test('Abgelaufene Anmeldung und fehlende Freischaltung stehen im Stand', async () => {
   const o = neu(), id = kennung(Buffer.from(K, 'base64url')), k = Buffer.from(K, 'base64url'); await verbinden({ ...o, code: await code() });
   welt({ items: [], abgelaufen: true }); assert.equal(await lauf(o), 0); assert.equal(new Ablage(o.ordner, tresor(GEHEIM)).lies(id, k, 'stand.bin').problem, 'neu anmelden');
