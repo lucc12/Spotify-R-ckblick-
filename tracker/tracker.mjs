@@ -52,13 +52,26 @@ export function einsortieren(ablage, id, k, stand, items) {
   stand.monate.sort(); return neu;
 }
 
+// Ranglisten, die Spotify selbst führt: vier Wochen, sechs und zwölf Monate. Ohne Play-Zahlen.
+const RANG = { kurz: 'short_term', mittel: 'medium_term', lang: 'long_term' };
+const rangNamen = (stand) => [...new Set(Object.keys(RANG).flatMap((r) => (stand.rang?.[r]?.kuenstler || []).slice(0, 12)))], rangSongs = (stand) => Object.keys(RANG).flatMap((r) => stand.rang?.[r]?.songs || []);
+export async function ranglisten(stand, jetzt, token) {
+  if (stand.rang && jetzt - stand.rang.t < 0.8 * TAG) return; const neu = { t: jetzt };
+  for (const [name, bereich] of Object.entries(RANG)) {
+    const l = {}; for (const art of ['artists', 'tracks']) { const r = await hol(`https://api.spotify.com/v1/me/top/${art}?` + new URLSearchParams({ time_range: bereich, limit: '50' }), { headers: { authorization: `Bearer ${token}` } }); if (r.status === 401 || r.status === 403) { stand.rangFehlt = true; return; } if (!r.ok) return; l[art] = (await r.json()).items || []; }
+    for (const a of [...l.artists, ...l.tracks.flatMap((t) => t.artists || [])]) if (a.id) (stand.spotify[a.name] ||= {}).id = a.id;
+    neu[name] = { kuenstler: l.artists.map((a) => a.name), songs: l.tracks.filter((t) => t.artists?.length).map((t) => [t.name, t.artists.map((a) => a.name), t.album?.name || '', t.id]) };
+  }
+  stand.rang = neu; stand.rangFehlt = false;
+}
+
 // Wer in den letzten Monaten oder insgesamt vorne liegt, mit den meistgehörten Alben und Songs
 export function spitze(ablage, id, k, stand, jetzt) {
   const bekannt = new Set(), gesamt = new Map(), monat = new Map(), woche = new Map(), alben = new Map(), lieder = new Map(), plus = (m, a, b) => { if (!m.has(a)) m.set(a, new Map()); m.get(a).set(b, (m.get(a).get(b) || 0) + 1); }, eins = (m, a) => m.set(a, (m.get(a) || 0) + 1), top = (m, n) => [...(m || [])].sort((a, b) => b[1] - a[1]).slice(0, n).map((x) => x[0]);
-  const monate = stand.monate.map((m) => ablage.lies(id, k, m + '.bin', { lieder: {}, plays: [] }));
-  monate.forEach((d, i) => { for (const [t, l] of d.plays) { const [titel, von, album] = d.lieder[l]; for (const a of von) { bekannt.add(gleich(a)); eins(gesamt, a); if (i === monate.length - 1) eins(monat, a); if (jetzt - t < 8 * TAG) eins(woche, a); plus(lieder, a, titel); } if (album) plus(alben, von[0], album); } });
+  const alt = ablage.lies(id, k, 'alt.bin'), monate = [...(alt ? [alt] : []), ...stand.monate.map((m) => ablage.lies(id, k, m + '.bin', { lieder: {}, plays: [] }))];
+  monate.forEach((d, i) => { for (const [t, l] of d.plays) { const [titel, von, album] = d.lieder[l]; for (const a of von) { bekannt.add(gleich(a)); eins(gesamt, a); if (i === monate.length - 1 && stand.monate.length) eins(monat, a); if (jetzt - t < 8 * TAG) eins(woche, a); plus(lieder, a, titel); } if (album) plus(alben, von[0], album); } });
   const namen = [...new Set([...top(monat, 15), ...top(woche, 15), ...monate.slice(-3, -1).flatMap((d) => { const m = new Map(); for (const [, l] of d.plays) for (const a of d.lieder[l][1]) eins(m, a); return top(m, 12); }), ...top(gesamt, 15)])];
-  return { bekannt, liste: namen.map((name) => ({ name, alben: top(alben.get(name), 3), lieder: top(lieder.get(name), 2) })) };
+  return { bekannt, liste: namen.concat(rangNamen(stand).filter((n) => !namen.includes(n))).map((name) => ({ name, alben: [...top(alben.get(name), 3), ...rangSongs(stand).filter((s) => s[1][0] === name).map((s) => s[2])].slice(0, 3), lieder: [...top(lieder.get(name), 2), ...rangSongs(stand).filter((s) => s[1].includes(name)).map((s) => s[0])].slice(0, 2) })) };
 }
 
 // Bilder kommen nicht von Spotify: Spotify verbietet das Bearbeiten.
@@ -106,7 +119,8 @@ export async function lauf({ ordner, geheim, clientId, lastfm, kontakt, jetzt = 
       if (!r.ok) { const e = new Error(`Spotify antwortet mit ${r.status}`); e.gesperrt = r.status === 403; throw e; }
       const neu = einsortieren(ablage, id, k, stand, (await r.json()).items || []); stand.zuletzt = jetzt; stand.problem = null;
       console.log(`Person ${i + 1}: ${neu} neue Plays`); // keine Namen: das Protokoll ist öffentlich
-      if (stand.monate.length) { const { liste, bekannt } = spitze(ablage, id, k, stand, jetzt); await fotos(stand, liste, jetzt, token); await cover(ablage, id, k, stand, liste, jetzt, kontakt); await aehnliche(stand, liste, bekannt, jetzt, lastfm); }
+      await ranglisten(stand, jetzt, token);
+      if (stand.monate.length || stand.rang) { const { liste, bekannt } = spitze(ablage, id, k, stand, jetzt); await fotos(stand, liste, jetzt, token); await cover(ablage, id, k, stand, liste, jetzt, kontakt); await aehnliche(stand, liste, bekannt, jetzt, lastfm); }
     } catch (e) { stand.problem = e.abgelaufen ? 'neu anmelden' : e.gesperrt ? 'nicht freigeschaltet' : 'gestört'; console.log(`Person ${i + 1}: ${e.message}`); if (!e.abgelaufen) pannen++; }
     ablage.schreib(id, k, 'stand.bin', stand);
   }

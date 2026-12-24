@@ -81,3 +81,12 @@ export function heute(plays, ziel, jetzt = Date.now()) {
   const woche = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((n, i) => [n, mo + i <= h ? am(mo + i) : null, am(mo + i - 7)]), voll = woche.slice(0, h - mo);
   return { minuten: am(h), ziel, serie, stunden: stunden.map(Math.round), woche, diff: voll.reduce((a, d) => a + d[1] - d[2], 0), tage: voll.length };
 }
+
+// Rückblick aus den Ranglisten von Spotify. Plätze sind echt, Play-Zahlen verrät Spotify nicht.
+export const RANG = { lang: ['12 Monate', 'Letzte 12 Monate', 'Mein Jahr'], mittel: ['6 Monate', 'Letzte 6 Monate', 'Mein Halbjahr'], kurz: ['4 Wochen', 'Letzte 4 Wochen', 'Meine 4 Wochen'] };
+export const rangZeitraum = (r) => ({ art: 'rang', rang: r, von: r, name: RANG[r][0], lang: RANG[r][1], mein: RANG[r][2] });
+export function rangRueckblick(l, z) {
+  const songs = l.songs.map(([titel, von, album, id], i) => ({ titel, von, album, id, platz: i + 1 })), stufe = (i) => i === 0 ? 250 : i < 3 ? 100 : i < 8 ? 25 : 1;
+  const karten = l.kuenstler.slice(0, 12).map((name, i, a) => { const s = songs.filter((x) => x.von.includes(name)); return { name, nr: i + 1, von: a.length, rang: true, songs: s.length ? s.map((x) => x.titel) : ['Kein Song in deinen Top 50'], plays: stufe(i), wo: '', titel: i === 0 ? 'Deine Nummer eins' : i < 3 ? 'Auf dem Treppchen' : 'Stammgast', werte: [[String(i + 1), 'Platz bei dir'], [String(s.length), s.length === 1 ? 'Song in Top 50' : 'Songs in Top 50'], [s.length ? `Nr. ${s[0].platz}` : 'keiner', 'bester Song']], zeile: `Rangliste von Spotify, ${z.lang.replace('Letzte', 'letzte')}`, rueck: [[`Platz ${i + 1}`, 'unter deinen Künstlern'], [s.length ? `Platz ${s[0].platz}` : 'Album-Fan', s.length ? 'bester Song' : 'kein Song sticht raus']] }; });
+  return { rang: true, karten, songs, faktor: 1, liste: [], top: l.kuenstler.slice(0, 5).map((name) => ({ name, plays: null })), stunden: [], minuten: 0, minutenVorher: null, plays: 0, kuenstler: l.kuenstler.length, neu: 0 };
+}

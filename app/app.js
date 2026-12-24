@@ -1,7 +1,7 @@
 import { buehne, STUFEN } from './karten.js';
 import { motiv, alsPfad } from './muster.js';
 import { ausschnitt, fotoVon, eigenesFoto, fotoSetzen, fotoWeg, fotosLaden, coverSetzen } from './foto.js';
-import { vorbereiten, zeitraum, zeitraeume, rueckblick, seltene, heute, zeit, dauer } from './statistik.js';
+import { vorbereiten, zeitraum, zeitraeume, rueckblick, seltene, heute, zeit, dauer, rangZeitraum, rangRueckblick, RANG } from './statistik.js';
 import { storyKuenstler, storySongs, storyKarte } from './story.js';
 import { bildSuchen } from './bilder.js';
 import * as V from './verbindung.js';
@@ -20,8 +20,8 @@ function zeigKarte(i) {
   if (!k) { $('wer').textContent = 'Noch keine Karten'; $('stand').textContent = $('fort').textContent = ''; $('fortb').style.width = 0; $('zurueck').disabled = $('weiter').disabled = true; return; }
   const n = naechste(k.plays), echt = stufeVon(k.plays), s = B ? B.stufe() : echt;
   $('wer').textContent = k.name; $('stand').textContent = `Karte ${i + 1} von ${satz.length}`;
-  $('fort').textContent = s !== echt ? `Vorschau: So sieht deine Karte in ${s} aus.` : k.selten ? k.zeile : n ? `${echt}karte mit ${zahl(k.plays)} ${k.plays === 1 ? 'Play' : 'Plays'} ${k.wo}, noch ${zahl(ab(n) - k.plays)} bis ${n}` : `Höchste Stufe mit ${zahl(k.plays)} Plays ${k.wo}`;
-  $('fortb').style.width = (n ? k.plays / ab(n) * 100 : 100) + '%'; $('zurueck').disabled = i === 0; $('weiter').disabled = i === satz.length - 1; $('foto').textContent = eigenesFoto(k.name) ? 'Foto ändern' : 'Foto eingravieren';
+  $('fort').textContent = s !== echt ? `Vorschau: So sieht deine Karte in ${s} aus.` : k.selten || k.rang ? k.zeile : n ? `${echt}karte mit ${zahl(k.plays)} ${k.plays === 1 ? 'Play' : 'Plays'} ${k.wo}, noch ${zahl(ab(n) - k.plays)} bis ${n}` : `Höchste Stufe mit ${zahl(k.plays)} Plays ${k.wo}`;
+  $('fortb').style.width = (n && !k.rang ? k.plays / ab(n) * 100 : 100) + '%'; $('zurueck').disabled = i === 0; $('weiter').disabled = i === satz.length - 1; $('foto').textContent = eigenesFoto(k.name) ? 'Foto ändern' : 'Foto eingravieren';
   // Künstlerfoto von Spotify: unverändert, mit Link zurück
   const sp = q.stand?.spotify?.[k.name], w = quelle(k.name); $('spfoto').hidden = !sp?.bild; if (sp?.bild) { $('spfoto').href = `https://open.spotify.com/artist/${sp.id}`; $('spfoto').setAttribute('aria-label', `${k.name} in Spotify öffnen`); $('spfoto').firstElementChild.src = sp.bild; }
   $('quelle').hidden = !w; if (w) { $('quelle').href = w.seite || '#'; $('quelle').textContent = w.art === 'foto' ? `Foto: ${w.von}, ${w.lizenz}, Wikimedia Commons, bearbeitet` : 'Cover aus dem Cover Art Archive'; }
@@ -44,10 +44,11 @@ function album() {
 
 function balken(ziel, werte) { const mx = Math.max(1, ...werte); ziel.replaceChildren(...werte.map((x) => el('i', { style: `height:${x / mx * 100}%${x ? '' : ';background:#33383b'}` }))); }
 function lade() {
-  rb = rueckblick(q.plays, z); satz = rb.karten; const wahlen = (l) => l.map((x) => el('option', { value: `${x.art}:${x.von}`, text: x.art === z.art && x.von === z.von ? z.name : x.lang })), liste = zeitraeume(art, q.plays);
-  $('zeitraum').replaceChildren(el('optgroup', { label: art === 'woche' ? 'Wochen' : 'Monate' }, ...wahlen(liste)), el('optgroup', { label: 'Jahre' }, ...wahlen(zeitraeume('jahr', q.plays))), el('optgroup', { label: 'Alles' }, ...wahlen(zeitraeume('alles', q.plays)))); $('zeitraum').value = `${z.art}:${z.von}`;
+  const rang = z.art === 'rang'; rb = rang ? rangRueckblick(q.stand.rang[z.rang], z) : rueckblick(q.plays, z); satz = rb.karten; const wahlen = (l) => l.map((x) => el('option', { value: `${x.art}:${x.von}`, text: x.art === z.art && x.von === z.von ? z.name : x.lang })), liste = zeitraeume(art, q.plays);
+  $('zeitraum').replaceChildren(el('optgroup', { label: art === 'woche' ? 'Wochen' : 'Monate' }, ...wahlen(liste)), el('optgroup', { label: 'Jahre' }, ...wahlen(zeitraeume('jahr', q.plays))), el('optgroup', { label: 'Alles' }, ...wahlen(zeitraeume('alles', q.plays))), q.stand?.rang ? el('optgroup', { label: 'Ranglisten von Spotify' }, ...wahlen(Object.keys(RANG).map(rangZeitraum))) : ''); $('zeitraum').value = `${z.art}:${z.von}`;
   $('monat').setAttribute('aria-pressed', z.art === 'monat'); $('woche').setAttribute('aria-pressed', z.art === 'woche');
   if (B) { album(); B.laden(satz, satz.map((k) => stufeVon(k.plays))); } zeigKarte(0);
+  $('rbblock').hidden = $('seltenblock').hidden = rang; if (rang) { songs(); nachladen(); return; }
   const d = rb.minutenVorher === null ? null : rb.minuten - rb.minutenVorher, spitze = rb.stunden.indexOf(Math.max(...rb.stunden));
   $('rbtitel').textContent = z.mein; $('rbmin').textContent = zahl(rb.minuten); $('rbvor').textContent = 'Minuten Musik' + (d === null ? '' : `, ${zahl(Math.abs(d))} ${d < 0 ? 'weniger' : 'mehr'} als ${{ woche: 'in der Woche', monat: 'im Monat', jahr: 'im Jahr' }[z.art]} davor`);
   $('rbzahlen').replaceChildren(...[[zahl(rb.plays), 'Plays'], [zahl(rb.kuenstler), 'Künstler'], [zahl(rb.neu), 'neu entdeckt']].map(([a, b]) => el('div', {}, el('b', { class: 'zahl', text: a }), el('span', { class: 'leise', text: b })))); balken($('rbstd'), rb.stunden); $('rbuhr').textContent = rb.minuten ? `Am meisten hörst du gegen ${spitze} Uhr.` : 'Hier war es still.';
@@ -55,7 +56,7 @@ function lade() {
   songs(); nachladen();
 }
 function wechsel(neu, t) { if (neu === 'woche' || neu === 'monat') art = neu; z = zeitraum(neu, t, q.plays[0]?.t); lade(); }
-$('zeitraum').onchange = (e) => { const [a, v] = e.target.value.split(':'); a === 'alles' ? wechsel(a, Date.now()) : wechsel(a, Number(v) + 36e5); };
+$('zeitraum').onchange = (e) => { const [a, v] = e.target.value.split(':'); if (a === 'rang') { z = rangZeitraum(v); lade(); return; } a === 'alles' ? wechsel(a, Date.now()) : wechsel(a, Number(v) + 36e5); };
 
 // Fehlt zu einer Karte ein Bild, sucht das Gerät selbst danach
 let suche = 0;
@@ -63,7 +64,7 @@ async function nachladen() {
   const meins = ++suche; if (q.demo) return; let neu = false; const fehlt = satz.filter((k) => !k.selten && !fotoVon(k.name));
   for (const k of fehlt) {
     if (meins !== suche) return; if (fotoVon(k.name)) continue; let e = await V.bildLesen(k.name);
-    if (!e || (!e.daten && Date.now() - e.t > 7 * 864e5)) { const s = q.plays.filter((p) => p.von.includes(k.name)), alben = [...new Set(s.filter((p) => p.von[0] === k.name).map((p) => p.album).filter(Boolean))]; try { const b = await bildSuchen({ name: k.name, alben, lieder: k.songs }); e = { t: Date.now(), daten: b?.daten || null, quelle: b?.quelle }; await V.bildMerken(k.name, e); } catch { continue; } }
+    if (!e || (!e.daten && Date.now() - e.t > 7 * 864e5)) { const s = q.plays.filter((p) => p.von.includes(k.name)), alben = [...new Set((rb.rang ? rb.songs : s).filter((p) => p.von[0] === k.name).map((p) => p.album).filter(Boolean))]; try { const b = await bildSuchen({ name: k.name, alben, lieder: k.songs }); e = { t: Date.now(), daten: b?.daten || null, quelle: b?.quelle }; await V.bildMerken(k.name, e); } catch { continue; } }
     if (!e.daten || meins !== suche) continue; try { coverSetzen(k.name, await createImageBitmap(new Blob([e.daten]))); } catch { continue; } if (e.quelle) gefunden.set(k.name, e.quelle); neu = true; const i = satz.indexOf(k); if (B && i >= 0) { B.praegen(i); if (i === B.index) zeigKarte(i); }
   }
   if (neu && meins === suche) album();
@@ -109,10 +110,15 @@ function verlauf() {
   const l = rb.liste, teil = l.slice(-mehr).reverse(), aus = []; let tag = '';
   for (const p of teil) { const d = new Date(p.t), t = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); if (t !== tag) aus.push(el('li', { class: 'tag' }, el('h3', { text: (tag = t) }))); aus.push(el('li', { class: 'play' }, el('span', { class: 'leise', text: d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }), el(p.id ? 'a' : 'div', p.id ? { href: `https://open.spotify.com/track/${p.id}`, target: '_blank', rel: 'noopener' } : {}, el('strong', { text: p.titel }), el('br'), el('span', { class: 'leise', text: p.von.join(', ') })))); }
   if (l.length > mehr) aus.push(el('li', { class: 'mehr' }, el('button', { type: 'button', class: 'knopf', text: `Ältere zeigen, noch ${zahl(l.length - mehr)}`, onclick: () => { mehr += 200; verlauf(); } })));
+  else if (!q.demo && !q.alt) aus.push(el('li', { class: 'mehr' }, el('p', { class: 'leise', text: `Hier fängt dein Tracker an. Alles davor, bis zu deinem ersten Song, steckt im Datenexport von Spotify.` }), el('button', { type: 'button', class: 'knopf', text: 'Alles von früher holen', onclick: () => konto() })));
   $('songtitel').textContent = `${z.name}: ${zahl(l.length)} ${l.length === 1 ? 'Play' : 'Plays'}`; $('songtext').textContent = l.length ? 'Jeder einzelne Song, der neueste zuerst.' : 'In diesem Zeitraum ist nichts gelaufen.'; $('songs').replaceChildren(...aus);
 }
+function rangSongs() {
+  $('songtitel').textContent = `${z.name}: deine Top ${rb.songs.length}`; $('songtext').textContent = 'Die Reihenfolge kommt direkt von Spotify. Wie oft du die Songs gehört hast, verrät Spotify hier nicht.';
+  $('songs').replaceChildren(...rb.songs.map((s) => el('li', {}, el('span', { class: 'zahl', text: String(s.platz) }), el('a', { href: `https://open.spotify.com/track/${s.id}`, target: '_blank', rel: 'noopener' }, el('strong', { text: s.titel }), el('br'), el('span', { class: 'leise', text: s.von.join(', ') })))));
+}
 function songs() {
-  for (const b of $('sort').children) b.setAttribute('aria-pressed', b.dataset.k === sicht); mehr = 100; if (sicht === 'verlauf') return verlauf();
+  for (const b of $('sort').children) b.setAttribute('aria-pressed', b.dataset.k === sicht); mehr = 100; $('sort').hidden = !!rb.rang; if (rb.rang) return rangSongs(); if (sicht === 'verlauf') return verlauf();
   const l = rb.songs.filter((s) => sicht === 'neu' ? s.neu : sicht === 'dauer' ? s.dauer : true).sort((a, b) => sicht === 'sek' ? b.sek - a.sek : sicht === 'neu' ? b.erst - a.erst : sicht === 'dauer' ? b.tage - a.tage : b.plays - a.plays || b.sek - a.sek).slice(0, 50), wert = (s) => sicht === 'sek' ? `${Math.round(s.sek / 60)} Min.` : sicht === 'dauer' ? `${s.tage} Tage` : `${s.plays} ${s.plays === 1 ? 'Play' : 'Plays'}`;
   $('songtitel').textContent = `${z.name}: ${zahl(rb.songs.length)} ${rb.songs.length === 1 ? 'Song' : 'Songs'}`; $('songtext').textContent = l.length ? { plays: '', sek: '', neu: 'Zum ersten Mal in diesem Zeitraum gehört.', dauer: 'An mindestens zehn verschiedenen Tagen gehört.' }[sicht] : { neu: 'Nichts Neues dabei. Der Tracker braucht zwei Wochen, bis er Neues erkennt.', dauer: 'Noch kein Song an zehn verschiedenen Tagen.' }[sicht] || 'In diesem Zeitraum ist nichts gelaufen.';
   $('songs').replaceChildren(...l.map((s, i) => el('li', {}, el('span', { class: 'zahl', text: String(i + 1) }), el(s.id ? 'a' : 'div', s.id ? { href: `https://open.spotify.com/track/${s.id}`, target: '_blank', rel: 'noopener' } : {}, el('strong', { text: s.titel }), el('br'), el('span', { class: 'leise', text: s.von.join(', ') })), el('span', { class: 'leise', text: wert(s) }))));
@@ -129,6 +135,16 @@ function entdecken() {
 const knopf = (t, f, voll) => el('button', { type: 'button', class: 'knopf' + (voll ? ' voll' : ''), text: t, onclick: f }), link = (t, h, voll) => el('a', { class: 'knopf' + (voll ? ' voll' : ''), href: h, target: '_blank', rel: 'noopener', text: t });
 async function kopiere(t, b) { const alt = b.textContent; try { await navigator.clipboard.writeText(t); b.textContent = 'Kopiert'; } catch { b.textContent = 'Kopieren ging nicht'; } setTimeout(() => { b.textContent = alt; }, 1800); }
 const kopier = (was, t, voll) => el('div', { class: 'kopier' }, el('code', { text: t.length > 60 ? t.slice(0, 56) + '…' : t }), knopf(was, (e) => kopiere(t, e.currentTarget), voll)), schritt = (t, ...k) => el('li', {}, el('strong', { text: t }), ...k), leise = (t) => el('p', { class: 'leise', text: t });
+// Der komplette Verlauf: bei Spotify anfordern, einlesen, für alle Geräte ablegen
+function frueher() {
+  const da = q.alt || 0, bei = Number(V.merk.lies('angefordert') || 0), tage = Math.floor((Date.now() - bei) / 864e5), aus = [el('div', {}, el('strong', { text: 'Alles von früher' }), leise(da ? `${zahl(da)} ältere Plays sind dabei, zurück bis ${new Date(q.altAb).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}.` : 'Deinen Verlauf vor dem Tracker gibt Spotify nur als Datenexport heraus. Du machst das genau einmal.'))];
+  aus.push(el('ol', { class: 'schritte' },
+    schritt('Bei Spotify anfordern', leise('Hak „Kontodaten“ und „Erweiterte Streaming-Historie“ an. Das letzte Jahr kommt meist nach etwa fünf Tagen, dein ganzer Verlauf nach bis zu 30. Bestätige danach die E-Mail von Spotify.'), link('Daten anfordern', 'https://www.spotify.com/account/privacy/', !da && !bei), bei ? leise(tage < 1 ? 'Heute angefordert.' : `Vor ${tage} ${tage === 1 ? 'Tag' : 'Tagen'} angefordert.`) : knopf('Ist angefordert', () => { V.merk.setz('angefordert', String(Date.now())); konto(); })),
+    schritt('ZIP-Datei einlesen', leise('Beide Dateien aus den E-Mails nacheinander, doppelte Songs werden erkannt.'), knopf('Datei auswählen', () => $('export').click(), !!bei && !da)),
+    q.lokal > (q.fern || 0) ? schritt('Für alle Geräte speichern', leise('Lade zuerst die verschlüsselte Datei herunter und dann bei GitHub hoch, der Name muss alt.bin bleiben. Gehört die App jemand anderem, schick der Person die Datei und diesen Ordnernamen.'), knopf('Datei herunterladen', async () => { el('a', { href: URL.createObjectURL(await V.altPacken(await V.exportLesen())), download: 'alt.bin' }).click(); }, true), kopier('Ordnernamen kopieren', kennung), link('Bei GitHub hochladen', `https://github.com/${konf.repo}/upload/daten/${kennung}`)) : null));
+  return aus;
+}
+let kennung = '';
 function konto(meldung) {
   const gh = `https://github.com/${konf.repo || ''}`, d = $('kontoin'), code = V.offenerCode(), feld = (id, l, p = '') => el('label', { class: 'feld' }, l, el('input', { id, autocomplete: 'off', autocapitalize: 'off', placeholder: p })), teile = [];
   if (meldung) teile.push(el('p', { class: 'meldung', role: 'status', text: meldung }));
@@ -143,13 +159,13 @@ function konto(meldung) {
     if (!V.schluessel()) teile.push(leise('Einmal bei Spotify anmelden, dann zählt der Tracker jede Stunde mit. Die App darf nur lesen, was du zuletzt gehört hast.'), feld('kname', 'Dein Name'), knopf('Mit Spotify anmelden', () => { const n = $('kname').value; if (!n.trim()) return konto('Trag zuerst deinen Namen ein.'); V.anmelden(konf, n); }, true), feld('kgeraet', 'Schon auf einem anderen Gerät verbunden? Link von dort einfügen'), knopf('Dieses Gerät dazunehmen', () => { V.schluesselSetzen($('kgeraet').value) ? location.reload() : konto('Das ist kein gültiger Link. Kopiere ihn auf dem anderen Gerät noch einmal.'); }));
     else teile.push(leise(q.stand ? `Verbunden als ${q.stand.name}. Letzter Abruf: ${new Date(q.stand.zuletzt * 1000).toLocaleString('de-DE', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} Uhr.` : 'Für diesen Schlüssel gibt es noch keine Daten. Melde dich an oder warte kurz, bis der Tracker gelaufen ist.'),
       el('div', {}, el('strong', { text: 'Auf iPad oder Handy öffnen' }), leise('Öffne diesen Link auf dem anderen Gerät. Wer ihn hat, sieht deinen Hörverlauf, also nicht weitergeben.')), knopf('Link kopieren', (e) => kopiere(V.geraeteLink(), e.currentTarget)),
-      el('div', {}, el('strong', { text: 'Ältere Jahre dazuholen' }), leise('Fordere bei Spotify die „Erweiterte Streaming-Historie“ an, die reicht bis zu deinem ersten Song. Die ZIP-Datei aus der E-Mail wählst du dann hier aus. Sie bleibt auf diesem Gerät.')), knopf('Datenexport einlesen', () => $('export').click()), link('Daten bei Spotify anfordern', 'https://www.spotify.com/account/privacy/'),
+      ...frueher(),
       knopf('Neu bei Spotify anmelden', () => V.anmelden(konf, q.stand?.name || 'Ich')), el('button', { type: 'button', class: 'text', text: 'Von diesem Gerät abmelden', onclick: () => { V.abmelden(); V.exportWeg(); location.reload(); } }));
   }
   d.replaceChildren(...teile); if (!$('konto').open) $('konto').showModal();
 }
 $('kontozu').onclick = () => $('konto').close(); $('verbindung').onclick = () => konto();
-$('export').onchange = async () => { const f = [...$('export').files]; $('export').value = ''; if (!f.length) return; konto('Wird eingelesen'); try { const r = await V.exportEinlesen(f); await holen(false); lade(); zeigHeute(); konto(`${zahl(r.anzahl)} Plays seit ${new Date(r.ab).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })} sind dabei.`); } catch (e) { konto(e.message); } };
+$('export').onchange = async () => { const f = [...$('export').files]; $('export').value = ''; if (!f.length) return; konto('Wird eingelesen'); try { const r = await V.exportEinlesen(f); await holen(false); if (z.art !== 'rang') z = zeitraum('alles', Date.now(), q.plays[0]?.t); lade(); zeigHeute(); konto(`${zahl(r.anzahl)} Plays seit ${new Date(r.ab).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })} sind dabei. Oben links steht jetzt dein gesamter Verlauf.`); } catch (e) { konto(e.message); } };
 
 function hinweis() {
   const h = $('hinweis'), s = q.stand, zeig = (t, k, f) => h.replaceChildren(el('p', { text: t }), k ? knopf(k, f || (() => konto())) : null); h.hidden = false;
@@ -157,6 +173,7 @@ function hinweis() {
   if (q.fehler) return zeig(q.fehler, 'Nochmal versuchen', () => location.reload());
   if (V.offenerCode()) return zeig('Fast fertig. Dein Code muss noch in den Tracker.', 'Code ansehen');
   if (q.demo) return zeig(V.schluessel() ? 'Der Tracker hat für dich noch nichts gezählt. Bis dahin siehst du Beispieldaten.' : 'Du siehst Beispieldaten. Künstler und Songs sind erfunden.', V.schluessel() ? 'Verbindung prüfen' : 'Mit Spotify verbinden');
+  if (s?.rangFehlt) return zeig('Spotify kennt deine Top-Künstler und Top-Songs der letzten zwölf Monate. Melde dich einmal neu an, dann siehst du sie hier.', 'Neu anmelden', () => V.anmelden(konf, s.name)) ;
   if (s?.problem === 'neu anmelden') return zeig('Spotify hat die Anmeldung beendet. Melde dich neu an, sonst zählt der Tracker nicht weiter.', 'Neu anmelden');
   if (s?.problem === 'nicht freigeschaltet') return zeig('Dein Spotify-Konto ist noch nicht freigeschaltet. Das macht die Person, der die App gehört, im Spotify-Entwicklerbereich.', 'Verbindung ansehen');
   if (s && Date.now() / 1000 - s.zuletzt > 6 * 3600) return zeig('Der Tracker hat seit Stunden nichts geholt. Spotify merkt sich nur die letzten 50 Songs, schau am besten bald nach.', 'Verbindung ansehen');
@@ -179,12 +196,12 @@ $('ueber').onclick = () => B?.ueberspringen();
 
 // ---------- Start ----------
 async function holen(erst = true) {
-  const alt = await V.exportLesen();
+  const eigen = await V.exportLesen(); let alt = eigen;
   if (!VORSCHAU && V.schluessel() && konf.repo) try {
-    const d = await V.laden(konf); if (d && (d.plays.length || alt.length)) { q = { demo: false, plays: vorbereiten(V.zusammen(d.plays, alt)), stand: d.stand }; if (erst) d.bilder(Object.keys(d.stand.bilder)).then((l) => { if (!l.length) return; for (const [n, b] of l) coverSetzen(n, b); if (B && satz.length) { satz.forEach((k, i) => { if (i !== B.index) B.praegen(i); }); if (!B.beschaeftigt()) B.praegen(B.index); zeigKarte(B.index); album(); } }); return; }
-    if (d) q.stand = d.stand;
+    kennung = await V.kennung(); const d = await V.laden(konf); if (d) { alt = V.vereinen(d.alt, eigen); const plays = vorbereiten(V.zusammen(d.plays, alt)); q = { demo: !plays.length && !d.stand.rang, plays, stand: d.stand, lokal: eigen.length, fern: d.alt.length, alt: alt.length, altAb: alt[0]?.t };
+      if (erst && !q.demo) d.bilder(Object.keys(d.stand.bilder)).then((l) => { if (!l.length) return; for (const [n, b] of l) coverSetzen(n, b); if (B && satz.length) { satz.forEach((k, i) => { if (i !== B.index) B.praegen(i); }); if (!B.beschaeftigt()) B.praegen(B.index); zeigKarte(B.index); album(); } }); if (!q.demo) return; }
   } catch (e) { q.fehler = e instanceof TypeError ? 'Keine Verbindung. Prüf dein Internet.' : e.message; }
-  if (alt.length && !VORSCHAU) q = { ...q, demo: false, plays: vorbereiten(alt) }; else q = { ...q, demo: true, plays: vorbereiten(demoPlays(BSP.LIEDER)) };
+  if (alt.length && !VORSCHAU) q = { ...q, demo: false, plays: vorbereiten(alt), lokal: eigen.length, alt: alt.length, altAb: alt[0].t }; else q = { ...q, demo: true, plays: vorbereiten(demoPlays(BSP.LIEDER)) };
 }
 let nachricht = null;
 const bereit = (async () => {
