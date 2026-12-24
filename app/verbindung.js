@@ -48,7 +48,8 @@ export async function laden(k) {
   const stand = await json('stand.bin'); if (!stand) return null; if (String(stand.verbunden) !== (merk.lies('codealt') ?? '')) merk.setz('code', null); merk.setz('verbunden', String(stand.verbunden)); // neue Verbindung heißt: Code ist angekommen
   const alt = await json('alt.bin').catch(() => null);
   const plays = (await Promise.all(stand.monate.map((m) => json(m + '.bin')))).filter(Boolean).flatMap((d) => d.plays.map(([t, l]) => { const [titel, von, album, sek] = d.lieder[l]; return { t: t * 1000, id: /^\w{22}$/.test(l) ? l : null, titel, von, album, sek }; }));
-  const bilder = (namen) => Promise.all(namen.filter((n) => stand.bilder[n]?.datei).map(async (n) => { try { const b = await hol(stand.bilder[n].datei); return b && [n, await createImageBitmap(new Blob([b]))]; } catch { return null; } })).then((l) => l.filter(Boolean));
+  // Was schon auf dem Gerät liegt, wird nicht noch einmal geladen
+  const bilder = (namen) => Promise.all(namen.filter((n) => stand.bilder[n]?.datei).map(async (n) => { try { const daten = await hol(stand.bilder[n].datei); if (!daten) return null; const e = { t: Date.now(), daten, quelle: stand.bilder[n].quelle }; await bildMerken(n, e); return [n, await createImageBitmap(new Blob([daten])), e.quelle]; } catch { return null; } })).then((l) => l.filter(Boolean));
   return { stand, plays, bilder, alt: alt ? alt.plays.map(([t, l, sek]) => { const [titel, von, album] = alt.lieder[l]; return { t: t * 1000, id: /^\w{22}$/.test(l) ? l : null, titel, von, album, sek, genau: true }; }) : [] };
 }
 // Eingelesener Verlauf als verschlüsselte Datei, damit alle Geräte ihn bekommen
@@ -66,7 +67,14 @@ const dbTu = async (art, f) => { const d = await db(); return new Promise((ok, n
 export async function exportLesen() { try { return (await dbTu('readonly', (s) => s.get('plays'))) || []; } catch { return []; } }
 export const exportWeg = () => dbTu('readwrite', (s) => s.clear()).catch(() => {});
 export const bildLesen = (name) => dbTu('readonly', (s) => s.get('bild:' + name)).catch(() => undefined);
-export const bildMerken = (name, b) => dbTu('readwrite', (s) => s.put(b, 'bild:' + name)).catch(() => {});
+// Ein gespeichertes Bild wird nie durch „nichts gefunden“ ersetzt
+export const bildMerken = async (name, b) => { if (!b.daten && (await bildLesen(name))?.daten) return; return dbTu('readwrite', (s) => s.put(b, 'bild:' + name)).catch(() => {}); };
+// Alles mit einem Vorsatz auf einmal: gespeicherte Bilder (bild:) und eigene Fotos (foto:)
+async function alleMit(vorsatz) { try { const b = IDBKeyRange.bound(vorsatz, vorsatz + '\uffff'), k = await dbTu('readonly', (s) => s.getAllKeys(b)), w = await dbTu('readonly', (s) => s.getAll(b)); return k.map((x, i) => [x.slice(vorsatz.length), w[i]]); } catch { return []; } }
+export const bilderAlle = async () => (await alleMit('bild:')).filter(([, b]) => b?.daten);
+export const fotosAlle = async () => new Map(await alleMit('foto:'));
+export const fotoMerken = (name, url) => dbTu('readwrite', (s) => (url ? s.put(url, 'foto:' + name) : s.delete('foto:' + name))).catch(() => {});
+export const behalten = () => { try { navigator.storage?.persist?.().catch(() => {}); } catch {} }; // bittet den Browser, nichts von selbst zu löschen
 
 export function exportUmwandeln(liste) {
   const aus = [];

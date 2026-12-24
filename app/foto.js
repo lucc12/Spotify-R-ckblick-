@@ -53,8 +53,8 @@ export const eigenesFoto = (name) => fotos.has(name);
 // Cover werden erst graviert, wenn die Karte gebraucht wird
 export function fotoVon(name) { if (fotos.has(name)) return fotos.get(name); const c = cover.get(name); if (!c) return undefined; if (!c.dunkel) { const [f, x] = flaeche(FB, FH), s = Math.max(FB / c.width, FH / c.height); x.imageSmoothingQuality = 'high'; x.drawImage(c, (FB - c.width * s) / 2, (FH - c.height * s) / 2, c.width * s, c.height * s); cover.set(name, { ...gravur(f), quelle: c }); } return cover.get(name); }
 export const coverSetzen = (name, bild) => cover.set(name, bild);
-export async function fotosLaden(namen) { for (const n of namen) { let s = null; try { s = localStorage.getItem(KEY + n); } catch {} if (s) try { fotos.set(n, gravur(await laden(s))); } catch {} } }
-export function fotoSetzen(name, canvas) { fotos.set(name, gravur(canvas)); try { localStorage.setItem(KEY + name, canvas.toDataURL('image/jpeg', 0.82)); return true; } catch { return false; } }
+export async function fotosLaden(namen, sicher = new Map()) { for (const n of namen) { let s = null; try { s = localStorage.getItem(KEY + n); } catch {} s ||= sicher.get(n); if (s) try { fotos.set(n, gravur(await laden(s))); } catch {} } }
+export function fotoSetzen(name, canvas) { fotos.set(name, gravur(canvas)); const url = canvas.toDataURL('image/jpeg', 0.85); try { localStorage.setItem(KEY + name, url); } catch {} return url; }
 export function fotoWeg(name) { fotos.delete(name); try { localStorage.removeItem(KEY + name); } catch {} }
 
 // ---------- Ausschnitt wählen: schieben, zoomen, Gravur live sehen ----------
