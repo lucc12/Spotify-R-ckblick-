@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
+import { tresor, kennung } from '../tracker/krypto.mjs';
+import { lauf, verbinden, entfernen, cover, Ablage } from '../tracker/tracker.mjs';
+
+const speicher = new Map(); globalThis.localStorage = { getItem: (k) => speicher.get(k) ?? null, setItem: (k, v) => speicher.set(k, String(v)), removeItem: (k) => speicher.delete(k) };
+const V = await import('../app/verbindung.js'), S = await import('../app/statistik.js');
+const GEHEIM = 'ein-langes-geheimnis-nur-fuer-den-test', K = Buffer.alloc(32, 7).toString('base64url');
+cover.pause = 0;
+const song = (id, titel, von, album, sek, t) => ({ played_at: t, track: { id, name: titel, artists: von.map((name) => ({ name })), album: { name: album }, duration_ms: sek * 1000 } });
+const A = 'A'.repeat(22), B = 'B'.repeat(22), PNG = Buffer.from('nur-ein-testbild');
+
+// Nachgestelltes Spotify, MusicBrainz, Cover-Archiv und Last.fm
+function welt({ items, abgelaufen = false, status = 200 }) {
+  const w = { token: 'r1', aufrufe: [] };
+  globalThis.fetch = async (url, opt = {}) => {
+    url = String(url); w.aufrufe.push(url); const j = (o, s = 200) => new Response(JSON.stringify(o), { status: s });
+    if (url.startsWith('https://accounts.spotify.com')) { const r = opt.body.get('refresh_token'); if (abgelaufen || r !== w.token) return j({ error: 'invalid_grant' }, 400); w.token = 'r' + (Number(r.slice(1)) + 1); return j({ access_token: 'zugriff', refresh_token: w.token }); }
+    if (url.startsWith('https://api.spotify.com')) return j({ items }, status);
+    if (url.startsWith('https://musicbrainz.org')) return j({ 'release-groups': url.includes('Nacht') ? [{ id: 'falsch', title: 'Nachts', 'artist-credit': [{ name: 'Mira' }] }, { id: 'gut', title: 'Nacht', 'artist-credit': [{ name: 'Mira' }] }] : [] });
+    if (url.startsWith('https://coverartarchive.org')) { assert.match(url, /\/gut\//); return new Response(PNG); }
+    if (url.startsWith('https://ws.audioscrobbler.com')) return j({ similarartists: { artist: [{ name: 'Kalt', match: '1' }, { name: 'Neu Hier', match: '0.8' }] } });
+    throw new Error('unerwartet: ' + url);
+  };
+  return w;
+}
+const neu = () => ({ ordner: mkdtempSync(join(tmpdir(), 'karten-')), geheim: GEHEIM, clientId: 'c', lastfm: 'l', kontakt: 'test' });
+const code = (n = 'Lea', k = K) => V.verpacken(tresor(GEHEIM).oeffentlich, { r: 'r1', k, n });
+
+test('Ganzer Weg: Code aus der App, Tracker, zurück in die App', async () => {
+  const o = neu(); await verbinden({ ...o, code: await code() });
+  const items = [song(B, 'Laut', ['Kalt', 'Mira'], 'Einzeln', 120, '2026-12-01T00:10:00.123Z'), song(A, 'Leise', ['Mira'], 'Nacht (Deluxe)', 200, '2026-11-30T23:58:00.000Z')], w = welt({ items });
+  assert.equal(await lauf({ ...o, jetzt: 1000 }), 0); assert.equal(await lauf({ ...o, jetzt: 5000 }), 0);
+  assert.equal(w.token, 'r3'); const id = kennung(Buffer.from(K, 'base64url')); assert.equal(new Ablage(o.ordner, tresor(GEHEIM)).zugang(id).refresh, 'r3');
+  assert.equal(w.aufrufe.filter((u) => u.includes('ws.audio')).length, 2, 'Ähnliche nicht bei jedem Lauf neu holen');
+  for (const f of readdirSync(join(o.ordner, id))) assert.ok(!readFileSync(join(o.ordner, id, f)).includes('Mira'), f + ' muss verschlüsselt sein');
+  speicher.set('karten-schluessel', K); globalThis.fetch = async (u) => { const p = join(o.ordner, String(u).replace('https://daten/', '')); return existsSync(p) ? new Response(readFileSync(p)) : new Response('', { status: 404 }); };
+  globalThis.createImageBitmap = async (b) => Buffer.from(await b.arrayBuffer()); const d = await V.laden({ daten: 'https://daten' });
+  assert.deepEqual(d.plays.map((p) => [p.titel, p.von, p.sek]), [['Leise', ['Mira'], 200], ['Laut', ['Kalt', 'Mira'], 120]]); assert.equal(d.stand.name, 'Lea'); assert.deepEqual(d.stand.aehnlich.liste.map((x) => x.name), ['Neu Hier']);
+  assert.equal(d.stand.bilder.Mira, undefined, 'im Dezember lief kein Album von Mira selbst');
+});
+test('Cover: nur bei genauem Treffer, dann verschlüsselt abgelegt', async () => {
+  const o = neu(); await verbinden({ ...o, code: await code() }); welt({ items: [song(A, 'Leise', ['Mira'], 'Nacht (Deluxe)', 200, '2026-12-03T20:00:00Z'), song(B, 'Laut', ['Kalt'], 'Einzeln', 120, '2026-12-03T21:00:00Z')] }); await lauf(o);
+  globalThis.fetch = async (u) => { const p = join(o.ordner, String(u).replace('https://daten/', '')); return existsSync(p) ? new Response(readFileSync(p)) : new Response('', { status: 404 }); }; const d = await V.laden({ daten: 'https://daten' });
+  assert.equal(d.stand.bilder.Kalt.datei, null); const [[n, b]] = await d.bilder(['Mira', 'Kalt']); assert.equal(n, 'Mira'); assert.ok(b.equals(PNG));
+});
+test('Abgelaufene Anmeldung und fehlende Freischaltung stehen im Stand', async () => {
+  const o = neu(), id = kennung(Buffer.from(K, 'base64url')), k = Buffer.from(K, 'base64url'); await verbinden({ ...o, code: await code() });
+  welt({ items: [], abgelaufen: true }); assert.equal(await lauf(o), 0); assert.equal(new Ablage(o.ordner, tresor(GEHEIM)).lies(id, k, 'stand.bin').problem, 'neu anmelden');
+  welt({ items: [], status: 403 }); assert.equal(await lauf(o), 1); assert.equal(new Ablage(o.ordner, tresor(GEHEIM)).lies(id, k, 'stand.bin').problem, 'nicht freigeschaltet');
+});
+test('Höchstens fünf Personen, falsche Codes, Entfernen', async () => {
+  const o = neu(), k = (i) => Buffer.alloc(32, i).toString('base64url'); for (let i = 1; i <= 5; i++) await verbinden({ ...o, code: await code('P' + i, k(i)) });
+  await assert.rejects(async () => verbinden({ ...o, code: await code('P6', k(6)) }), /fünf/); await verbinden({ ...o, code: await code('P1', k(1)) });
+  await assert.rejects(verbinden({ ...o, code: 'kaputt' }), /unvollständig/); await assert.rejects(async () => verbinden({ ...o, geheim: GEHEIM + 'x', code: await code() }), /passt nicht/);
+  entfernen({ ...o, name: 'p2' }); assert.equal(new Ablage(o.ordner, tresor(GEHEIM)).personen().length, 4);
+});
+
+const am = (tag, h, m = 0, mo = 11) => +new Date(2026, mo, tag, h, m), p = (t, titel, von, sek = 180) => ({ t, titel, von, sek, genau: true, id: null, album: '' });
+test('Rückblick: Plätze, Neuentdeckung, Dauerbrenner, Minuten', () => {
+  const l = [p(am(2, 9, 0, 10), 'Alt', ['Xa'])]; for (let d = 1; d <= 12; d++) l.push(p(am(d, 23), 'Dauer', ['Mira'])); for (let i = 0; i < 3; i++) l.push(p(am(20, 12, i * 5), 'Frisch', ['Xa', 'Neu']));
+  const z = S.zeitraum('monat', am(24, 12)), r = S.rueckblick(S.vorbereiten(l), z); assert.equal(z.name, 'Dezember'); assert.equal(r.plays, 15); assert.equal(r.minuten, 45); assert.equal(r.minutenVorher, 3);
+  const [a, b, c] = r.karten; assert.equal(a.name, 'Mira'); assert.deepEqual(a.werte.map((w) => w[0]), ['12', '1', '23 Uhr']); assert.equal(a.titel, 'Neuentdeckung'); assert.equal(a.rueck[1][0], '12 Tage'); assert.equal(b.name, 'Neu'); assert.equal(c.werte[1][1], 'Platz, zuvor 1');
+  assert.ok(r.songs.find((s) => s.titel === 'Dauer').dauer); assert.ok(r.songs.find((s) => s.titel === 'Frisch').neu); assert.equal(r.neu, 2);
+});
+test('Woche 53 und Jahreswechsel', () => { assert.equal(S.zeitraum('woche', +new Date(2027, 0, 2)).lang, 'Woche 53, 2026'); assert.equal(S.zeitraum('woche', +new Date(2026, 11, 24)).name, 'Woche 52'); });
+test('Abgebrochene Songs zählen nur bis zum nächsten', () => assert.deepEqual(S.vorbereiten([{ t: 0, titel: 'a', von: ['x'], sek: 200 }, { t: 60000, titel: 'b', von: ['x'], sek: 200 }]).map((x) => x.sek), [200, 60]));
+test('Tagesziel und Serie', () => { const l = [22, 23].map((d) => p(am(d, 10), 'a', ['x'], 3600)).concat(p(am(24, 9), 'b', ['x'], 600)), h = S.heute(l, 60, am(24, 12)); assert.equal(h.serie, 2); assert.equal(h.minuten, 10); assert.equal(h.diff, 120); assert.deepEqual(h.woche[4], ['Fr', null, 0]); });
+test('Seltene Karten', () => { const l = []; for (let i = 0; i < 5; i++) l.push(p(am(10, 2, i * 4), 'n' + i, ['x'])); const s = S.seltene(l, S.zeitraum('monat', am(24, 12))); assert.deepEqual(s.map((x) => x.geschafft), [true, false, false, false]); });
+test('Leerer Zeitraum macht nichts kaputt', () => { const r = S.rueckblick([], S.zeitraum('woche')); assert.equal(r.karten.length, 0); assert.equal(S.zeitraeume('monat', []).length, 1); S.heute([], 60); });
+test('Datenexport: beide Formate, ZIP, doppelte Zeit', async () => {
+  const x = V.exportUmwandeln([{ endTime: '2026-03-01 12:34', artistName: 'Mira', trackName: 'Leise', msPlayed: 200000 }, { endTime: '2026-03-01 12:35', artistName: 'Mira', trackName: 'Kurz', msPlayed: 9000 }, { ts: '2024-01-01T10:00:00Z', ms_played: 90000, master_metadata_track_name: 'Laut', master_metadata_album_artist_name: 'Kalt', spotify_track_uri: 'spotify:track:' + A }, { ts: '2024-01-01T10:00:00Z', ms_played: 90000, master_metadata_track_name: null }]);
+  assert.deepEqual(x.map((y) => [y.titel, y.sek, y.id]), [['Leise', 200, null], ['Laut', 90, A]]); assert.equal(x[0].t, Date.UTC(2026, 2, 1, 12, 34)); assert.equal(V.zusammen([{ t: Date.UTC(2025, 0, 1) }], x).length, 2);
+  const inhalt = Buffer.from('[1,2]'), klein = deflateRawSync(inhalt), n = Buffer.from('MyData/StreamingHistory_music_0.json'), lok = Buffer.alloc(30), zen = Buffer.alloc(46), end = Buffer.alloc(22);
+  lok.writeUInt32LE(0x04034b50); lok.writeUInt16LE(8, 8); lok.writeUInt16LE(n.length, 26); zen.writeUInt32LE(0x02014b50); zen.writeUInt16LE(8, 10); zen.writeUInt32LE(klein.length, 20); zen.writeUInt32LE(5, 24); zen.writeUInt16LE(n.length, 28); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1, 10); end.writeUInt32LE(30 + n.length + klein.length, 16);
+  const [f] = await V.zipDateien(new Blob([lok, n, klein, zen, n, end])); assert.equal(f.name, n.toString()); assert.equal(await f.text(), '[1,2]');
+});
+test('Geräte-Link', () => { assert.ok(V.schluesselSetzen('https://a.b/c/#geraet=' + K)); assert.ok(!V.schluesselSetzen('quatsch')); });

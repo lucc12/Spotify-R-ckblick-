@@ -1,0 +1,31 @@
+name: Tracker
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: daten
+  cancel-in-progress: false
+env:
+  TZ: UTC
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  plays:
+    if: vars.SPOTIFY_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, package-manager-cache: false }
+      - run: bash tracker/ablage.sh holen
+      - run: node tracker/tracker.mjs
+        env:
+          TRESOR: ${{ secrets.TRESOR }}
+          LASTFM_KEY: ${{ secrets.LASTFM_KEY }}
+          SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
+          KONTAKT: ${{ github.server_url }}/${{ github.repository }}
+      - run: bash tracker/ablage.sh sichern
+        if: always()
