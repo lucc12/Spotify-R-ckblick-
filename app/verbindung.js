@@ -55,7 +55,9 @@ export async function laden(k) {
 const db = () => new Promise((ok, nein) => { const r = indexedDB.open('karten', 1); r.onupgradeneeded = () => r.result.createObjectStore('export'); r.onsuccess = () => ok(r.result); r.onerror = () => nein(r.error); });
 const dbTu = async (art, f) => { const d = await db(); return new Promise((ok, nein) => { const t = d.transaction('export', art), r = f(t.objectStore('export')); t.oncomplete = () => ok(r.result); t.onerror = () => nein(t.error); }); };
 export async function exportLesen() { try { return (await dbTu('readonly', (s) => s.get('plays'))) || []; } catch { return []; } }
-export const exportWeg = () => dbTu('readwrite', (s) => s.delete('plays')).catch(() => {});
+export const exportWeg = () => dbTu('readwrite', (s) => s.clear()).catch(() => {});
+export const bildLesen = (name) => dbTu('readonly', (s) => s.get('bild:' + name)).catch(() => undefined);
+export const bildMerken = (name, b) => dbTu('readwrite', (s) => s.put(b, 'bild:' + name)).catch(() => {});
 
 export function exportUmwandeln(liste) {
   const aus = [];

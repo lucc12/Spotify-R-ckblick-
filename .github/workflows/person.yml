@@ -19,7 +19,7 @@ env:
 jobs:
   person:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       TRESOR: ${{ secrets.TRESOR }}
       LASTFM_KEY: ${{ secrets.LASTFM_KEY }}

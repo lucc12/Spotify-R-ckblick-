@@ -19,13 +19,15 @@ export function vorbereiten(plays) {
   return aus;
 }
 
-export function zeitraum(art, t = Date.now()) {
+export function zeitraum(art, t = Date.now(), start = t) {
+  if (art === 'alles') return { art, von: +tagVon(start), bis: +plus(tagVon(Math.max(t, start)), 1), davor: +tagVon(start), name: 'Gesamt', lang: 'Gesamter Verlauf', wann: 'Plays insgesamt', mein: 'Mein ganzer Verlauf' };
+  if (art === 'jahr') { const j = new Date(t).getFullYear(); return { art, von: +new Date(j, 0, 1), bis: +new Date(j + 1, 0, 1), davor: +new Date(j - 1, 0, 1), name: String(j), lang: `Jahr ${j}`, wann: `Plays ${j}`, mein: `Mein ${j}` }; }
   if (art === 'woche') { const a = montag(t), [n, j] = kw(a); return { art, von: +a, bis: +plus(a, 7), davor: +plus(a, -7), name: `Woche ${n}`, lang: `Woche ${n}, ${j}`, wann: 'Plays diese Woche', mein: `Meine Woche ${n}` }; }
   const d = new Date(t), a = new Date(d.getFullYear(), d.getMonth(), 1), n = MONATE[d.getMonth()];
   return { art, von: +a, bis: +new Date(d.getFullYear(), d.getMonth() + 1, 1), davor: +new Date(d.getFullYear(), d.getMonth() - 1, 1), name: n, lang: `${n} ${d.getFullYear()}`, wann: `Plays im ${n}`, mein: `Mein ${n}` };
 }
 export function zeitraeume(art, plays, jetzt = Date.now()) {
-  const aus = [zeitraum(art, jetzt)], erster = plays[0]?.t ?? jetzt; while (aus.at(-1).von > erster && aus.length < 400) aus.push(zeitraum(art, aus.at(-1).von - TAG / 2)); return aus;
+  if (art === 'alles') return [zeitraum(art, jetzt, plays[0]?.t ?? jetzt)]; const aus = [zeitraum(art, jetzt)], erster = plays[0]?.t ?? jetzt; while (aus.at(-1).von > erster && aus.length < 400) aus.push(zeitraum(art, aus.at(-1).von - TAG / 2)); return aus;
 }
 
 const zaehl = (l, f) => { const m = new Map(); for (const x of l) for (const k of [].concat(f(x))) m.set(k, (m.get(k) || 0) + 1); return m; };
@@ -37,26 +39,28 @@ const einzahl = (n, e, m) => `${n} ${n === 1 ? e : m}`;
 export function rueckblick(plays, z) {
   const jetzt = plays.filter((p) => p.t >= z.von && p.t < z.bis), vorher = plays.filter((p) => p.t >= z.davor && p.t < z.von), bisher = plays.filter((p) => p.t < z.bis), start = plays[0]?.t ?? z.von;
   const minuten = (l) => Math.round(l.reduce((a, p) => a + p.sek, 0) / 60), rang = (l) => [...zaehl(l, (p) => p.von)].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map((x) => x[0]);
-  const alle = rang(jetzt), alt = new Map(rang(vorher).map((n, i) => [n, i + 1])), monat = zeitraum('monat', Math.min(z.bis - 1, jetzt.at(-1)?.t ?? z.von)), stufe = zaehl(plays.filter((p) => p.t >= monat.von && p.t < monat.bis), (p) => p.von);
+  const alle = rang(jetzt), alt = new Map(rang(vorher).map((n, i) => [n, i + 1])), monat = zeitraum('monat', Math.min(z.bis - 1, jetzt.at(-1)?.t ?? z.von)), gross = z.art === 'alles' || z.art === 'jahr', stufe = gross ? zaehl(jetzt, (p) => p.von) : zaehl(plays.filter((p) => p.t >= monat.von && p.t < monat.bis), (p) => p.von);
+  // Über lange Zeit braucht es zehnmal so viele Plays, sonst wäre alles Schwarz
+  const faktor = gross && ((jetzt.at(-1)?.t ?? 0) - (jetzt[0]?.t ?? 0)) / TAG > 100 ? 10 : 1, wo = gross ? (z.art === 'alles' ? 'insgesamt' : `im Jahr ${z.name}`) : `im ${monat.name}`;
   const erst = new Map(); for (const p of bisher) for (const a of p.von) if (!erst.has(a)) erst.set(a, p.t);
-  const frisch = (t) => t >= z.von && t - start > 14 * TAG;
+  const frisch = (t) => z.art !== 'alles' && t >= z.von && t - start > 14 * TAG;
   const karten = alle.slice(0, 12).map((name, i) => {
     const s = jetzt.filter((p) => p.von.includes(name)), uhr = spitze(zaehl(s, (p) => new Date(p.t).getHours()))[0], [tag, rekord] = spitze(zaehl(s, (p) => +tagVon(p.t))), serie = strecke(bisher.filter((p) => p.von.includes(name)).map((p) => tagNr(p.t))), seit = erst.get(name), vor = alt.get(name);
     const lieder = [...zaehl(s, liedKey)].sort((a, b) => b[1] - a[1]).map(([k]) => s.find((p) => liedKey(p) === k).titel);
-    return { name, nr: i + 1, songs: lieder, plays: stufe.get(name) || s.length, monat: monat.name, titel: beiname(uhr, frisch(seit), serie),
+    return { name, nr: i + 1, songs: lieder, plays: stufe.get(name) || s.length, wo, titel: beiname(uhr, frisch(seit), serie),
       werte: [[String(s.length), z.wann], [String(i + 1), vor ? `Platz, zuvor ${vor}` : vorher.length ? 'Platz, neu dabei' : 'Platz'], [`${uhr} Uhr`, 'deine Zeit']],
       zeile: seit - start < 3 * TAG ? `Dabei seit dem ${datum(seit, true)}` : `Zum ersten Mal gehört am ${datum(seit, true)}`,
       rueck: [[einzahl(rekord, 'Play', 'Plays'), `Rekord am ${datum(tag)}`], [einzahl(serie, 'Tag', 'Tage'), 'am Stück gehört']] };
   });
   // Seltene Karten, die in diesem Zeitraum geschafft wurden, kommen hinten ins Pack
-  for (const s of seltene(plays.filter((p) => p.t < z.bis), z)) if (s.geschafft) karten.push({ name: s.name, selten: true, songs: [s.text], plays: 250, monat: monat.name, titel: 'Seltene Karte', werte: [[String(s.stand), s.einheit], ['1', 'von 4 Seltenen'], [datum(s.am).replace(/ (\S{3})\S*$/, ' $1'), 'geschafft']], zeile: `Freigeschaltet am ${datum(s.am, true)}`, rueck: [[String(s.stand), s.einheit], [String(s.ziel), 'waren nötig']] });
+  for (const s of seltene(plays.filter((p) => p.t < z.bis), z)) if (s.geschafft) karten.push({ name: s.name, selten: true, songs: [s.text], plays: 250 * faktor, wo, titel: 'Seltene Karte', werte: [[String(s.stand), s.einheit], ['1', 'von 4 Seltenen'], [datum(s.am).replace(/ (\S{3})\S*$/, ' $1'), 'geschafft']], zeile: `Freigeschaltet am ${datum(s.am, true)}`, rueck: [[String(s.stand), s.einheit], [String(s.ziel), 'waren nötig']] });
   karten.forEach((k, i) => { k.nr = i + 1; k.von = karten.length; });
 
   const lied = new Map(); for (const p of jetzt) { const k = liedKey(p), l = lied.get(k) || lied.set(k, { titel: p.titel, von: p.von, id: p.id, plays: 0, sek: 0 }).get(k); l.plays++; l.sek += p.sek; if (p.id) l.id = p.id; }
   const tage = new Map(), liedErst = new Map(); for (const p of bisher) { const k = liedKey(p); (tage.get(k) || tage.set(k, new Set()).get(k)).add(tagNr(p.t)); if (!liedErst.has(k)) liedErst.set(k, p.t); }
   const songs = [...lied].map(([k, l]) => ({ ...l, neu: frisch(liedErst.get(k)), dauer: tage.get(k).size >= 10, tage: tage.get(k).size, erst: liedErst.get(k) })).sort((a, b) => b.plays - a.plays || b.sek - a.sek);
   const stunden = Array(24).fill(0); for (const p of jetzt) stunden[new Date(p.t).getHours()] += p.sek / 60;
-  return { karten, songs, stunden: stunden.map(Math.round), minuten: minuten(jetzt), minutenVorher: vorher.length ? minuten(vorher) : null, plays: jetzt.length, kuenstler: alle.length, neu: [...erst.values()].filter(frisch).length };
+  return { karten, songs, faktor, liste: jetzt, top: alle.slice(0, 5).map((name) => ({ name, plays: jetzt.filter((p) => p.von.includes(name)).length })), stunden: stunden.map(Math.round), minuten: minuten(jetzt), minutenVorher: vorher.length ? minuten(vorher) : null, plays: jetzt.length, kuenstler: alle.length, neu: [...erst.values()].filter(frisch).length };
 }
 
 export function seltene(plays, z) {

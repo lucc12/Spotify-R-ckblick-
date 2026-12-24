@@ -35,7 +35,7 @@ const laden = (src) => new Promise((ok, nein) => { const b = new Image(); b.onlo
 export const eigenesFoto = (name) => fotos.has(name);
 // Cover werden erst graviert, wenn die Karte gebraucht wird
 export function fotoVon(name) { if (fotos.has(name)) return fotos.get(name); const c = cover.get(name); if (!c) return undefined; if (!c.dunkel) { const [f, x] = flaeche(FB, FH), s = Math.max(FB / c.width, FH / c.height); x.imageSmoothingQuality = 'high'; x.drawImage(c, (FB - c.width * s) / 2, (FH - c.height * s) / 2, c.width * s, c.height * s); cover.set(name, gravur(f)); } return cover.get(name); }
-export function coverSetzen(liste) { cover.clear(); for (const [name, bild] of liste) cover.set(name, bild); }
+export const coverSetzen = (name, bild) => cover.set(name, bild);
 export async function fotosLaden(namen) { for (const n of namen) { let s = null; try { s = localStorage.getItem(KEY + n); } catch {} if (s) try { fotos.set(n, gravur(await laden(s))); } catch {} } }
 export function fotoSetzen(name, canvas) { fotos.set(name, gravur(canvas)); try { localStorage.setItem(KEY + name, canvas.toDataURL('image/jpeg', 0.82)); return true; } catch { return false; } }
 export function fotoWeg(name) { fotos.delete(name); try { localStorage.removeItem(KEY + name); } catch {} }
