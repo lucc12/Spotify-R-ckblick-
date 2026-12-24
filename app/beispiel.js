@@ -1,5 +1,5 @@
 // Erfundene Künstler und Songs. Sie zeigen, wie die App aussieht, bis jemand verbunden ist.
-export const NAME = 'Rille', ZEICHEN = 'rille';
+export const NAME = 'Metallify', CLAIM = 'engrave ur Tracks', ZEICHEN = 'rille', VORSCHAU = false;
 // Titel, Künstler, Sekunden, Gewicht, liebste Uhrzeit
 export const LIEDER = [
   ['Letzte Bahn', ['Mira Feld'], 183, 30, 23], ['Beton und Glas', ['Mira Feld', 'Kaltstart'], 171, 22, 22], ['Halbes Zimmer', ['Mira Feld'], 204, 14, 23], ['Sag es leiser', ['Mira Feld'], 192, 10, 0],
