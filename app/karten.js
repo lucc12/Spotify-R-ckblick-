@@ -1,7 +1,7 @@
 // 3D-Bühne: Karten aus Metall. Vorn Folie mit Klangstäben, hinten schwarzes Metall mit Gravur.
 import * as THREE from './lib/three.module.min.js';
 import { motiv, zeichen, zeichne, hash } from './muster.js';
-import { fotoVon, toenen, FB, FH } from './foto.js';
+import { fotoVon, platte, toenen, FB, FH } from './foto.js';
 
 const B = 2.5, H = 3.5;                 // Kartenmaß
 const TX = 1024, TY = 1434;             // Texturmaß
@@ -56,6 +56,10 @@ export function klang(name) {
   const z = zufall(hash(name)), a = z() * 6, b = 0.38 + z() * 0.3, c = z() * 6, d = 0.17 + z() * 0.16;
   return Array.from({ length: STAEBE }, (_, i) => 0.13 + 0.87 * Math.abs(Math.sin(i * b + a) * Math.cos(i * d + c)) * (0.75 + z() * 0.25));
 }
+
+// Ring und Striche um die Schallplatte
+const ring = (R) => Array.from({ length: 181 }, (_, i) => [R * Math.cos(i * Math.PI / 90), R * Math.sin(i * Math.PI / 90)]);
+const KRANZ = [ring(1), ring(0.948), ...Array.from({ length: 120 }, (_, i) => { const a = i * Math.PI / 60, r = i % 10 ? 0.968 : 0.955; return [[r * Math.cos(a), r * Math.sin(a)], [0.99 * Math.cos(a), 0.99 * Math.sin(a)]]; })];
 
 class Karte {
   constructor(w, daten, stufe) { this.w = w; this.d = daten; this.gruppe = new THREE.Group(); this.wegwerf = []; this.gravur = { value: 1.2 }; this.pegel = klang(daten.name); this.motiv = daten.marke ? zeichen(daten.zeichen) : motiv(daten.name); this.takt0 = 84 + hash(daten.name) % 60; this.dreh = 0; this.setzeStufe(stufe); }
@@ -123,8 +127,8 @@ d.werte.forEach(([w, t], i) => { const x = [78, 432, 716][i]; wert(w, t, x, pass
     const q = new THREE.Mesh(this.merk(new THREE.PlaneGeometry(2.1, 0.82)), m); q.position.set(0, -1.02, -this.w.geo.z - 0.008); q.rotation.y = Math.PI; q.renderOrder = 4; this.gruppe.add(q);
   }
 
-  scheibe(linien, dicke, R) {
-    const [c, g] = leinwand(1024, 1024); g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 1024); g.strokeStyle = '#fff'; g.lineWidth = dicke; g.lineJoin = 'round'; zeichne(g, linien, 512, 512, 500);
+  scheibe(linien, dicke, R, bild) {
+    const [c, g] = bild ? [bild] : leinwand(1024, 1024); if (g) { g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 1024); g.strokeStyle = '#fff'; g.lineWidth = dicke; g.lineJoin = 'round'; zeichne(g, linien, 512, 512, 500); }
     const m = this.merk(new THREE.MeshStandardMaterial({ color: 0xdfe4e5, metalness: 1, roughness: 0.16, emissive: 0xdfe4e5, emissiveIntensity: 0.2, alphaMap: this.merk(textur(c, false, this.w.maxAniso)), transparent: true, depthWrite: false, envMapIntensity: 1.7 }));
     m.onBeforeCompile = (s) => { s.uniforms.uR = this.gravur; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uR;')
       .replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\nfloat rr = distance(vAlphaMapUv, vec2(.5)) * 2.; diffuseColor.a *= 1. - smoothstep(uR - .015, uR, rr);')
@@ -142,7 +146,10 @@ d.werte.forEach(([w, t], i) => { const x = [78, 432, 716][i]; wert(w, t, x, pass
     const sm = this.merk(new THREE.MeshPhysicalMaterial({ color: S.stab, metalness: 0.95, roughness: 0.13, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.6 }));
     this.st = [G.stab, G.kopf, G.kopf].map((q) => this.merk(new THREE.InstancedMesh(q, sm, STAEBE))); this.st.forEach((q) => { q.position.z = G.z + 0.004; q.frustumCulled = false; this.gruppe.add(q); });
     // Gravur aus zwei gegenläufigen Scheiben
-    this.s1 = this.scheibe(this.motiv.a, this.d.marke ? 3.2 : 2.3, 1.06); this.s2 = this.scheibe(this.motiv.b, this.d.marke ? 3.2 : 1.9, 1.06); this.s2.material.opacity = 0.8;
+    const F = this.d.marke ? null : this.foto; this.alsPlatte = !!F;
+    if (F) { // Bild als Schallplatte, außen läuft ein Strichkranz mit
+      this.s1 = this.scheibe(null, 0, 1.09, (F.platte ??= platte(F.quelle))); this.s1.material.emissiveIntensity = 0.42; this.s2 = this.scheibe(KRANZ, 3, 1.09);
+    } else { this.s1 = this.scheibe(this.motiv.a, this.d.marke ? 3.2 : 2.3, 1.06); this.s2 = this.scheibe(this.motiv.b, this.d.marke ? 3.2 : 1.9, 1.06); this.s2.material.opacity = 0.8; }
     [this.s1, this.s2].forEach((q, i) => { q.position.set(0, 0.62, -G.z - 0.006 - i * 0.004); q.rotation.y = Math.PI; q.renderOrder = 2 + i; this.gruppe.add(q); });
     if (this.d.marke) { this.s1.material.emissiveIntensity = 0.55; this.s2.material.emissiveIntensity = 0.7; this.s2.material.opacity = 1; this.schriftzug(); }
     this.staebe(0);
@@ -157,7 +164,7 @@ d.werte.forEach(([w, t], i) => { const x = [78, 432, 716][i]; wert(w, t, x, pass
     }
     this.st.forEach((q) => { q.instanceMatrix.needsUpdate = true; });
   }
-  takt(t) { this.staebe(t); const { va, vb } = this.motiv, w = Math.sin(t * 0.6) * 0.05; this.s1.rotation.z = va ? t * va : w; this.s2.rotation.z = vb ? t * vb : va ? 0 : w; }
+  takt(t) { this.staebe(t); const w = Math.sin(t * 0.6) * 0.05; if (this.alsPlatte) { this.s1.rotation.z = w; this.s2.rotation.z = -t * 0.16; return; } const { va, vb } = this.motiv; this.s1.rotation.z = va ? t * va : w; this.s2.rotation.z = vb ? t * vb : va ? 0 : w; }
 }
 
 // Dunkles Studio mit wenigen harten Lichtstreifen: davon lebt Metall
