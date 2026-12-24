@@ -7,7 +7,7 @@ Dein Wochen- und Monatsrückblick für Spotify als Sammelkarten aus Metall.
 ## So funktioniert es
 
 - **App** (`app/`): läuft über GitHub Pages, ohne eigenen Server.
-- **Tracker** (`tracker/`): eine GitHub Action holt jede Stunde die letzten 50 Songs.
+- **Tracker** (`tracker/`): eine GitHub Action holt mehrmals pro Stunde die letzten 50 Songs.
 - **Daten**: liegen verschlüsselt im Zweig `daten`. Ohne den Schlüssel auf deinem Gerät kann sie niemand lesen. Sichtbar ist nur, wie viele Personen verbunden sind und wann sich etwas ändert.
 - **Bilder auf den Karten**: Cover aus dem Cover Art Archive, sonst freie Fotos von Wikimedia Commons mit Nachweis. Spotify verbietet das Bearbeiten seiner Bilder, deshalb steht das Künstlerfoto von dort unverändert neben der Karte. Eigene Fotos bleiben auf dem Gerät.
 
