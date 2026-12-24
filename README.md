@@ -30,4 +30,4 @@ Spotify gibt über die Schnittstelle nur die letzten 50 Songs heraus, dazu Rangl
 - Das Secret `TRESOR` nie ändern, sonst müssen sich alle neu verbinden.
 - Person entfernen: *Actions → Person verbinden*, dort den Namen eintragen.
 
-Tests laufen mit `node --test`. Enthält three.js (MIT) sowie die Schriften Barlow Condensed und Hanken Grotesk (SIL OFL).
+Tests laufen mit `node --test`. Enthält three.js (MIT), [Mediabunny](https://github.com/Vanilagy/mediabunny) für die Story-Videos (MPL 2.0, samt AAC-Kodierer, Lizenzen in `app/lib`) sowie die Schriften Barlow Condensed und Hanken Grotesk (SIL OFL).

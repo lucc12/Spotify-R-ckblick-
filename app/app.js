@@ -2,7 +2,9 @@ import { buehne, STUFEN } from './karten.js';
 import { motiv, alsPfad } from './muster.js';
 import { ausschnitt, fotoVon, eigenesFoto, fotoSetzen, fotoWeg, fotosLaden, coverSetzen } from './foto.js';
 import { vorbereiten, zeitraum, zeitraeume, rueckblick, seltene, heute, zeit, dauer, rangZeitraum, rangRueckblick, RANG } from './statistik.js';
-import { storyKuenstler, storySongs, storyKarte } from './story.js';
+import { storyKuenstler, storySongs, storyKarte, filmKuenstler, filmSongs, filmKarte } from './story.js';
+import { videoBauen } from './video.js';
+import { spiel, wecken, ton_ } from './klang.js';
 import { bildSuchen } from './bilder.js';
 import * as V from './verbindung.js';
 import * as BSP from './beispiel.js';
@@ -72,21 +74,36 @@ async function nachladen() {
 }
 
 // ---------- Bild für die Story ----------
-let story = 'kuenstler';
-function storybild() {
+let story = 'kuenstler', film = null, filmNr = 0;
+function storyDaten() {
   const namen = story === 'songs' ? rb.songs.slice(0, 5).map((x) => x.von[0]) : story === 'karte' ? [satz[B.index].name] : rb.top.map((x) => x.name), quellen = [...new Set(namen.map(quelle).filter((x) => x?.art === 'foto').map((x) => `${x.von} (${x.lizenz})`))];
-  return { kuenstler: storyKuenstler, songs: storySongs, karte: storyKarte }[story]({ z, rb, satz, B, karte: satz[B.index], name: BSP.NAME, claim: BSP.CLAIM, quellen });
+  return { z, rb, satz, B, karte: satz[B.index], name: BSP.NAME, claim: BSP.CLAIM, quellen };
 }
-function zeigStory() { bild = storybild(); $('vorschau').src = bild.toDataURL('image/jpeg', 0.9); $('dlgtext').textContent = '1080 mal 1920 Pixel, passt genau in die Story.'; for (const b of $('storywahl').children) b.setAttribute('aria-pressed', b.dataset.v === story); }
+function filmWeg() { filmNr++; if (film) URL.revokeObjectURL(film.url); film = null; $('film').removeAttribute('src'); $('film').load(); $('film').hidden = true; $('vorschau').hidden = false; $('filmbalken').hidden = true; $('machfilm').hidden = false; $('machfilm').disabled = false; $('sichern').textContent = 'Bild speichern'; $('sichern').disabled = false; }
+function zeigStory() { filmWeg(); bild = { kuenstler: storyKuenstler, songs: storySongs, karte: storyKarte }[story](storyDaten()); $('vorschau').src = bild.toDataURL('image/jpeg', 0.9); $('dlgtext').textContent = 'Passt genau in die Story. Als Video bewegt sich alles.'; for (const b of $('storywahl').children) b.setAttribute('aria-pressed', b.dataset.v === story); }
 $('teilen').onclick = () => { if (B.beschaeftigt()) return; zeigStory(); $('dlg').showModal(); };
 $('storywahl').onclick = (e) => { const b = e.target.closest('button'); if (b) { story = b.dataset.v; zeigStory(); } };
+$('dlg').addEventListener('close', filmWeg);
+$('machfilm').onclick = async () => {
+  filmWeg(); const nr = filmNr; $('machfilm').disabled = $('sichern').disabled = true; $('filmbalken').hidden = false; $('filmteil').style.width = 0; $('dlgtext').textContent = 'Das Video wird gerechnet. Lass die App so lange offen.';
+  try {
+    const szene = { kuenstler: filmKuenstler, songs: filmSongs, karte: filmKarte }[story](storyDaten()), v = await videoBauen({ szene, mitTon: ton_.an, abbruch: () => nr !== filmNr, fortschritt: (x) => { if (nr === filmNr) $('filmteil').style.width = x * 100 + '%'; } }); if (!v || nr !== filmNr) return;
+    film = { blob: v.blob, url: URL.createObjectURL(v.blob) }; $('film').src = film.url; $('film').hidden = false; $('vorschau').hidden = true; $('film').play().catch(() => {}); $('filmbalken').hidden = true; $('machfilm').hidden = true; $('sichern').textContent = 'Video speichern'; $('sichern').disabled = false; $('dlgtext').textContent = v.ton || !ton_.an ? 'Fertig, passt genau in die Story.' : 'Fertig. Ton kann dein Browser nicht ins Video packen, den legst du in Instagram drüber.';
+  } catch (e) { if (nr !== filmNr) return; filmWeg(); $('dlgtext').textContent = e.message?.startsWith('Dein') ? e.message : 'Das Video hat nicht geklappt. Schließ andere Apps und versuch es noch einmal.'; console.warn(e); }
+};
 $('zu').onclick = () => $('dlg').close();
 let speicher = null; globalThis.claude?.use?.('downloads').then((d) => { speicher = d; }).catch(() => {});
-$('sichern').onclick = () => bild.toBlob(async (blob) => {
-  const filename = `metallify-${story}-${z.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`, datei = new File([blob], filename, { type: 'image/png' });
+async function sichern(blob, endung) {
+  const filename = `metallify-${story}-${z.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.${endung}`, datei = new File([blob], filename, { type: blob.type });
   try { if (speicher) await speicher.save({ filename, data: blob }); else if (globalThis.claude) throw 0; else if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [datei] })) { try { await navigator.share({ files: [datei] }); } catch (e) { if (e.name === 'AbortError') return; throw e; } } else el('a', { href: URL.createObjectURL(blob), download: filename }).click(); $('dlgtext').textContent = 'Fertig.'; }
-  catch { $('dlgtext').textContent = 'Speichern ging hier nicht. Halte das Bild gedrückt, um es zu sichern.'; }
-}, 'image/png');
+  catch { $('dlgtext').textContent = endung === 'mp4' ? 'Speichern ging hier nicht. Versuch es noch einmal.' : 'Speichern ging hier nicht. Halte das Bild gedrückt, um es zu sichern.'; }
+}
+$('sichern').onclick = () => film ? sichern(film.blob, 'mp4') : bild.toBlob((b) => sichern(b, 'png'), 'image/png');
+
+// ---------- Ton ----------
+ton_.an = V.merk.lies('ton') !== 'aus'; const zeigTon = () => { $('ton').setAttribute('aria-pressed', ton_.an); $('ton').setAttribute('aria-label', ton_.an ? 'Ton ausschalten' : 'Ton einschalten'); $('tonaus').style.display = ton_.an ? 'none' : ''; $('tonan').style.display = ton_.an ? '' : 'none'; };
+$('ton').onclick = () => { ton_.an = !ton_.an; V.merk.setz('ton', ton_.an ? 'an' : 'aus'); zeigTon(); if (ton_.an) { wecken(); setTimeout(() => spiel('Silber'), 120); } }; zeigTon(); addEventListener('pointerdown', wecken, { capture: true }); addEventListener('keydown', wecken, { capture: true });
+$('nochmal').onclick = () => { if (!B.beschaeftigt()) spiele(); };
 
 // ---------- Foto eingravieren ----------
 const wahl = ausschnitt($('schnitt'), $('zoom')); let fuer = 0;
@@ -169,8 +186,8 @@ $('kontozu').onclick = () => $('konto').close(); $('verbindung').onclick = () =>
 $('export').onchange = async () => { const f = [...$('export').files]; $('export').value = ''; if (!f.length) return; konto('Wird eingelesen'); try { const r = await V.exportEinlesen(f); await holen(false); if (z.art !== 'rang') z = zeitraum('alles', Date.now(), q.plays[0]?.t); lade(); zeigHeute(); konto(`${zahl(r.anzahl)} Plays seit ${new Date(r.ab).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })} sind dabei. Oben links steht jetzt dein gesamter Verlauf.`); } catch (e) { konto(e.message); } };
 
 function hinweis() {
-  const h = $('hinweis'), s = q.stand, zeig = (t, k, f) => h.replaceChildren(el('p', { text: t }), k ? knopf(k, f || (() => konto())) : null); h.hidden = false;
-  if (VORSCHAU) return zeig('Vorschau: Künstler und Songs sind echt, die Plays sind ausgedacht.', 'Öffnung noch mal ansehen', spiele);
+  const h = $('hinweis'), s = q.stand, zeig = (t, k, f) => h.replaceChildren(el('p', { text: t }), ...(k ? [knopf(k, f || (() => konto()))] : [])); h.hidden = false;
+  if (VORSCHAU) return zeig('Vorschau: Künstler und Songs sind echt, die Plays sind ausgedacht.');
   if (q.fehler) return zeig(q.fehler, 'Nochmal versuchen', () => location.reload());
   if (V.offenerCode()) return zeig('Fast fertig. Dein Code muss noch in den Tracker.', 'Code ansehen');
   if (q.demo) return zeig(V.schluessel() ? 'Der Tracker hat für dich noch nichts gezählt. Bis dahin siehst du Beispieldaten.' : 'Du siehst Beispieldaten. Künstler und Songs sind erfunden.', V.schluessel() ? 'Verbindung prüfen' : 'Mit Spotify verbinden');
@@ -191,7 +208,7 @@ $('leiste').onclick = (e) => { const b = e.target.closest('button'); if (b) geh(
 const wurzel = document.documentElement;
 function spiele() {
   geh('karten'); scrollTo(0, 0); wurzel.classList.add('auftakt'); $('ueber').hidden = false; $('ueber').focus({ preventScroll: true });
-  B.auftakt(BSP.NAME, BSP.ZEICHEN, BSP.CLAIM, () => { $('blitz').className = 'hell'; $('ueber').hidden = true; wurzel.classList.remove('auftakt'); bereit.then(() => { lade(); requestAnimationFrame(() => requestAnimationFrame(() => { $('blitz').className = ''; })); }); });
+  B.auftakt(BSP.NAME, BSP.CLAIM, () => { $('blitz').className = 'hell'; $('ueber').hidden = true; wurzel.classList.remove('auftakt'); bereit.then(() => { lade(); requestAnimationFrame(() => requestAnimationFrame(() => { $('blitz').className = ''; })); }); });
 }
 $('ueber').onclick = () => B?.ueberspringen();
 
@@ -213,7 +230,7 @@ const bereit = (async () => {
 })();
 const schriften = Promise.all(['800 40px "Barlow Condensed"', '700 40px "Barlow Condensed"', '600 40px "Hanken Grotesk Variable"'].map((f) => document.fonts.load(f, 'Paß')));
 Promise.race([schriften, new Promise((r) => setTimeout(r, 2500))]).then(async () => {
-  try { B = buehne($('leinwand'), { beiWechsel: (i) => zeigKarte(i), beiSeite: (h) => { $('drehen').textContent = h ? 'Zur Vorderseite' : 'Umdrehen'; } }); }
+  try { B = buehne($('leinwand'), { beiWechsel: (i) => zeigKarte(i), beiTon: spiel, beiSeite: (h) => { $('drehen').textContent = h ? 'Zur Vorderseite' : 'Umdrehen'; } }); }
   catch { wurzel.classList.remove('auftakt'); $('ueber').hidden = true; $('laden').textContent = 'Dein Browser zeigt hier kein 3D. Die anderen Bereiche funktionieren trotzdem.'; await bereit; lade(); for (const i of ['oeffnen', 'drehen', 'teilen', 'foto']) $(i).disabled = true; $('leer').hidden = true; return; }
   globalThis.__B = B;
   $('woche').onclick = () => wechsel('woche', Math.min(z.bis - 1, Date.now())); $('monat').onclick = () => wechsel('monat', Math.min(z.bis - 1, Date.now()));
