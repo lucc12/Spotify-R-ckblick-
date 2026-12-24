@@ -1,7 +1,7 @@
 name: Tracker
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "7,27,47 * * * *" # GitHub lässt Läufe gern ausfallen, drei Versuche pro Stunde fangen das ab
   workflow_dispatch:
 permissions:
   contents: write
