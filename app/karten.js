@@ -1,6 +1,7 @@
 // 3D-Bühne: Karten aus Metall. Vorn Folie mit Klangstäben, hinten schwarzes Metall mit Gravur.
 import * as THREE from './lib/three.module.min.js';
-import { motiv, zeichen, zeichne, hash } from './muster.js';
+import { motiv, zeichne, hash } from './muster.js';
+import { Oeffnung, ZEIT } from './oeffnung.js';
 import { fotoVon, platte, toenen, FB, FH } from './foto.js';
 
 const B = 2.5, H = 3.5;                 // Kartenmaß
@@ -62,7 +63,7 @@ const ring = (R) => Array.from({ length: 181 }, (_, i) => [R * Math.cos(i * Math
 const KRANZ = [ring(1), ring(0.948), ...Array.from({ length: 120 }, (_, i) => { const a = i * Math.PI / 60, r = i % 10 ? 0.968 : 0.955; return [[r * Math.cos(a), r * Math.sin(a)], [0.99 * Math.cos(a), 0.99 * Math.sin(a)]]; })];
 
 class Karte {
-  constructor(w, daten, stufe) { this.w = w; this.d = daten; this.gruppe = new THREE.Group(); this.wegwerf = []; this.gravur = { value: 1.2 }; this.pegel = klang(daten.name); this.motiv = daten.marke ? zeichen(daten.zeichen) : motiv(daten.name); this.takt0 = 84 + hash(daten.name) % 60; this.dreh = 0; this.setzeStufe(stufe); }
+  constructor(w, daten, stufe) { this.w = w; this.d = daten; this.gruppe = new THREE.Group(); this.wegwerf = []; this.gravur = { value: 1.2 }; this.pegel = klang(daten.name); this.motiv = motiv(daten.name); this.takt0 = 84 + hash(daten.name) % 60; this.dreh = 0; this.setzeStufe(stufe); }
   setzeStufe(stufe) { this.leeren(); this.stufe = stufe; this.bauen(STUFEN[stufe]); }
   get foto() { return fotoVon(this.d.name); }
   leeren() { for (const x of this.wegwerf) x.dispose(); this.wegwerf = []; this.gruppe.clear(); }
@@ -107,24 +108,14 @@ d.werte.forEach(([w, t], i) => { const x = [78, 432, 716][i]; wert(w, t, x, pass
     g.fillStyle = '#0a0b0c'; g.fillRect(0, 0, TX, TY); k.fillStyle = 'rgb(0,104,225)'; k.fillRect(0, 0, TX, TY);
     const z = zufall(hash(d.name + 'h')); for (let i = 0; i < 900; i++) { k.fillStyle = `rgba(0,${z() > 0.5 ? 170 : 60},225,.12)`; k.fillRect(0, z() * TY, TX, 1 + z() * 2); }
     const schreib = (t, x, y, font, hell = '#e6eaeb', rr = 40) => { g.font = k.font = font; g.fillStyle = hell; g.fillText(t, x, y); k.fillStyle = `rgb(0,${rr},255)`; k.fillText(t, x, y); l.font = font; l.fillStyle = hell; l.fillText(t, x, y); };
-    if (!d.marke) {
     const gr = passend(g, d.name, 800, 104, 640, ANZEIGE); schreib(d.name, 78, 1010, `800 ${gr}px ${ANZEIGE}`);
     schreib(d.zeile, 80, 1056, `500 32px ${TEXT}`, '#aeb4b6', 90);
     const wert = (w, t, x) => { schreib(w, x, 1170, `700 92px ${ANZEIGE}`); schreib(t, x + 2, 1214, `500 32px ${TEXT}`, '#aeb4b6', 90); };
     d.rueck.forEach(([w, t], i) => wert(w, t, i ? 560 : 78));
     let n = d.songs.length, t; g.font = `600 34px ${TEXT}`; do { t = d.songs.slice(0, n).join(', ') + (n < d.songs.length ? ` und ${d.songs.length - n} mehr` : ''); n--; } while (n > 0 && g.measureText(t).width > 850); schreib(t, 80, 1284, `600 34px ${TEXT}`, '#d6dadb', 60);
-    schreib(`Karte ${d.nr} von ${d.von}`, 300, 1350, `500 32px ${TEXT}`, '#aeb4b6', 90); }
+    schreib(`Karte ${d.nr} von ${d.von}`, 300, 1350, `500 32px ${TEXT}`, '#aeb4b6', 90);
     const M = this.w.maxAniso, ormT = this.merk(textur(o, false, M));
     return this.merk(new THREE.MeshPhysicalMaterial({ map: this.merk(textur(c, true, M)), roughnessMap: ormT, metalnessMap: ormT, roughness: 1, metalness: 1, anisotropy: 0.6, emissive: 0xffffff, emissiveMap: this.merk(textur(e, true, M)), emissiveIntensity: 0.55, envMapIntensity: 1.25 }));
-  }
-
-  // Name der App als eigene Gravur, die von links nach rechts entsteht
-  schriftzug() {
-    const [c, g] = leinwand(1024, 400); g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 400); g.textAlign = 'center'; const gr = passend(g, this.d.name, 800, 350, 960, ANZEIGE); g.font = `800 ${gr}px ${ANZEIGE}`; g.fillStyle = '#fff'; g.fillText(this.d.name, 512, (this.d.claim ? 140 : 200) + gr * 0.34); this.breite = g.measureText(this.d.name).width / 1024;
-    if (this.d.claim) { const c2 = passend(g, this.d.claim, 600, 68, 900, TEXT); g.font = `600 ${c2}px ${TEXT}`; g.fillText(this.d.claim, 512, 140 + gr * 0.34 + 102); this.breite = Math.max(this.breite, g.measureText(this.d.claim).width / 1024); }
-    const m = this.merk(new THREE.MeshStandardMaterial({ color: 0xf2f5f6, metalness: 1, roughness: 0.2, emissive: 0xe9eef0, emissiveIntensity: 0.62, alphaMap: this.merk(textur(c, false, this.w.maxAniso)), transparent: true, depthWrite: false })); this.zug = { value: -0.1 };
-    m.onBeforeCompile = (s) => { s.uniforms.uX = this.zug; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uX;').replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\ndiffuseColor.a *= 1. - smoothstep(uX - .004, uX, vAlphaMapUv.x);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(3., 2.7, 2.3) * smoothstep(.07, 0., uX - vAlphaMapUv.x);'); };
-    const q = new THREE.Mesh(this.merk(new THREE.PlaneGeometry(2.1, 0.82)), m); q.position.set(0, -1.02, -this.w.geo.z - 0.008); q.rotation.y = Math.PI; q.renderOrder = 4; this.gruppe.add(q);
   }
 
   scheibe(linien, dicke, R, bild) {
@@ -139,19 +130,18 @@ d.werte.forEach(([w, t], i) => { const x = [78, 432, 716][i]; wert(w, t, x, pass
   bauen(S) {
     const G = this.w.geo, kante = this.merk(new THREE.MeshPhysicalMaterial({ color: S.kante, metalness: 1, roughness: 0.13, envMapIntensity: 1.35 }));
     const koerper = new THREE.Mesh(G.koerper, kante); koerper.position.z = -G.tiefe / 2;
-    const v = new THREE.Mesh(G.vorn, this.d.marke ? kante : this.vorn(S)); v.position.z = G.z + 0.002;
+    const v = new THREE.Mesh(G.vorn, this.vorn(S)); v.position.z = G.z + 0.002;
     const h = new THREE.Mesh(G.hinten, this.hinten()); h.position.z = -G.z - 0.002; h.rotation.y = Math.PI;
     this.gruppe.add(koerper, v, h);
     // Klangstäbe, halb in die Folie eingelassen
     const sm = this.merk(new THREE.MeshPhysicalMaterial({ color: S.stab, metalness: 0.95, roughness: 0.13, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.6 }));
     this.st = [G.stab, G.kopf, G.kopf].map((q) => this.merk(new THREE.InstancedMesh(q, sm, STAEBE))); this.st.forEach((q) => { q.position.z = G.z + 0.004; q.frustumCulled = false; this.gruppe.add(q); });
     // Gravur aus zwei gegenläufigen Scheiben
-    const F = this.d.marke ? null : this.foto; this.alsPlatte = !!F;
+    const F = this.foto; this.alsPlatte = !!F;
     if (F) { // Bild als Schallplatte, außen läuft ein Strichkranz mit
       this.s1 = this.scheibe(null, 0, 1.09, (F.platte ??= platte(F.quelle))); this.s1.material.emissiveIntensity = 0.42; this.s2 = this.scheibe(KRANZ, 3, 1.09);
-    } else { this.s1 = this.scheibe(this.motiv.a, this.d.marke ? 3.2 : 2.3, 1.06); this.s2 = this.scheibe(this.motiv.b, this.d.marke ? 3.2 : 1.9, 1.06); this.s2.material.opacity = 0.8; }
+    } else { this.s1 = this.scheibe(this.motiv.a, 2.3, 1.06); this.s2 = this.scheibe(this.motiv.b, 1.9, 1.06); this.s2.material.opacity = 0.8; }
     [this.s1, this.s2].forEach((q, i) => { q.position.set(0, 0.62, -G.z - 0.006 - i * 0.004); q.rotation.y = Math.PI; q.renderOrder = 2 + i; this.gruppe.add(q); });
-    if (this.d.marke) { this.s1.material.emissiveIntensity = 0.55; this.s2.material.emissiveIntensity = 0.7; this.s2.material.opacity = 1; this.schriftzug(); }
     this.staebe(0);
   }
 
@@ -191,7 +181,7 @@ function folienpack(w, titel) {
   const unten = teil(-PH / 2, schnitt), oben = teil(schnitt, PH / 2); g.add(unten, oben); return { g, unten, oben };
 }
 
-export function buehne(canvas, { beiWechsel, beiSeite }) {
+export function buehne(canvas, { beiWechsel, beiSeite, beiTon }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.02;
   const szene = new THREE.Scene(), kamera = new THREE.PerspectiveCamera(26, 1, 0.1, 80); szene.environment = studio(renderer);
@@ -216,22 +206,18 @@ export function buehne(canvas, { beiWechsel, beiSeite }) {
     if (a < 1.6) k.takt(ruhig.matches ? 0 : zeit);
   }
 
-  // Öffnung der App: Kante blitzt auf, Karte dreht sich herein, das Zeichen graviert sich, dann fliegt sie auf einen zu
+  // Öffnung der App, siehe oeffnung.js. Hier kommen Licht und Funken dazu.
   function auftaktSchritt(dt) {
-    zeit += dt; const a = auftakt, t = (a.t += dt), k = a.k, G = k.gruppe, rein = weich(t / 1.35), raus = klemm((t - 3.0) / 0.55, 0, 1), sog = raus * raus * raus;
-    szene.environmentIntensity = weich((t - 0.1) / 0.9) * (1.15 + sog); G.rotation.set(0.16 * (1 - rein) + Math.sin(t * 1.3) * 0.035 + sog * 0.25, Math.PI * (0.44 + 0.56 * rein) + 0.42 * (1 - weich((t - 0.5) / 2.6)) - 0.1 - sog * 0.55, 0.1 * (1 - rein) - sog * 0.2);
-    G.position.set(0, 0, -1.6 * (1 - rein) + 0.35 * rein + sog * (nah - 1.2)); k.takt(t);
-    const ring = (k.gravur.value = t < 0.6 ? -0.25 : Math.min(1.2, (t - 0.6) * 0.82)), zug = (k.zug.value = 0.5 - k.breite / 2 - 0.02 + (k.breite + 0.1) * weich((t - 1.75) / 0.75));
-    const s = klemm(t / 0.95, 0, 1); glanz.position.set(-4.5 + 9 * s, 0.6, 2.4); glanz.intensity = 10 + 190 * Math.sin(Math.PI * s) + 80 * sog; szene.environmentRotation.set(0, -1.7 + t * 0.72, 0);
-    // Funken dort, wo gerade graviert wird
+    zeit += dt; const a = auftakt, t = (a.t += dt), Z = ZEIT, p = a.o.schritt(t, nah), flug = klemm((t - Z.flug[0]) / 0.5, 0, 1);
+    for (const [name, wann] of a.toene) if (t >= wann && !a.gespielt.has(name)) { a.gespielt.add(name); beiTon?.(name); }
+    szene.environmentIntensity = weich(t / 0.7) * (0.62 + 0.55 * weich((t - 1.7) / 0.9)) + flug * flug * 1.6; szene.environmentRotation.set(0, -1.1 + t * 0.5, 0);
     if (dt > 0 && !funken.o.visible) { funken.p.fill(99); funken.o.visible = true; }
-    const wo = [], w = t * 23; if (ring > 0.03 && ring < 0.99) for (let i = 0; i < 3; i++) wo.push([-Math.cos(w + i * 2.1) * ring * 1.06, 0.62 + Math.sin(w + i * 2.1) * ring * 1.06]); if (t > 1.78 && t < 2.45) for (let i = 0; i < 4; i++) wo.push([(zug - 0.5) * 2.1, -1.02 + (Math.random() - 0.5) * 0.4]);
-    G.updateMatrixWorld(); for (const [x, y] of wo) { const n = (a.n = ((a.n || 0) + 1) % funken.n), p = G.localToWorld(G.position.clone().set(-x, y, -0.09)), r = Math.random() * 6.283, v = 0.4 + Math.random() * 1.5; funken.p.set([p.x, p.y, p.z], n * 3); funken.v.set([Math.cos(r) * v, Math.sin(r) * v + 0.5, 0.5 + Math.random() * 1.6], n * 3); }
-    if (wo.length) { const p = G.localToWorld(G.position.clone().set(-wo[0][0], wo[0][1], -0.5)); glanz.position.copy(p); glanz.intensity = 5 + Math.random() * 4; }
-    funken.m.size = 0.042; funken.m.color.set(0xffdcb0); funken.m.opacity = 1; funkenflug(dt); if (t > 3.52) auftaktEnde();
+    if (p) { glanz.position.set(p.x, p.y, p.z + 0.4); glanz.color.set(0xffa050); glanz.intensity = 5 + Math.random() * 5; for (let i = 0; i < 5; i++) { const n = (a.n = ((a.n || 0) + 1) % funken.n), r = Math.random() * 6.283, v = 0.5 + Math.random() * 2.1; funken.p.set([p.x, p.y, p.z + 0.03], n * 3); funken.v.set([Math.cos(r) * v, Math.sin(r) * v + 0.7, 0.4 + Math.random() * 2.4], n * 3); } }
+    else { glanz.color.set(0xffffff); glanz.position.set(-3 + (t - 1.6) * 2.2, 1.6, 3.4); glanz.intensity = 16 + 60 * flug; }
+    funken.m.size = 0.062; funken.m.color.set(0xffb869); funken.m.opacity = 1; funkenflug(dt * 1.15); if (t > Z.flug[1]) auftaktEnde();
   }
   function funkenflug(dt) { for (let i = 0; i < funken.n; i++) { funken.v[i * 3 + 1] -= dt * 2.6; for (let j = 0; j < 3; j++) funken.p[i * 3 + j] += funken.v[i * 3 + j] * dt; } funken.g.attributes.position.needsUpdate = true; }
-  function auftaktEnde() { const a = auftakt; if (!a) return; auftakt = null; funken.o.visible = false; funken.m.size = 0.035; funken.m.color.set(0xffffff); szene.remove(a.k.gruppe); a.k.leeren(); szene.environmentIntensity = 1; glanz.intensity = 12; a.fertig?.(); }
+  function auftaktEnde() { const a = auftakt; if (!a) return; auftakt = null; funken.o.visible = false; funken.m.size = 0.035; funken.m.color.set(0xffffff); szene.remove(a.o.halt); a.o.leeren(); szene.environmentIntensity = 1; glanz.intensity = 12; glanz.color.set(0xffffff); a.fertig?.(); }
 
   function schritt(dt) {
     if (auftakt) return auftaktSchritt(dt); if (!daten.length) return;
@@ -240,7 +226,7 @@ export function buehne(canvas, { beiWechsel, beiSeite }) {
     blitz *= Math.exp(-dt * 1.6);
     if (tausch) { tausch.t += dt; const k = karten.get(tausch.i); if (!tausch.fertig && tausch.t > 0.22) { tausch.fertig = true; stufen[tausch.i] = tausch.stufe; if (k) k.setzeStufe(tausch.stufe); blitz = 1.6; beiWechsel?.(akt); } if (tausch.t > 1.4) tausch = null; }
     const n = Math.round(klemm(pos, 0, daten.length - 1)); if (!film) { for (let i = n - 1; i <= n + 1; i++) ist(i); if (Math.abs(posV) < 0.4) { ist(n - 2); ist(n + 2); } } for (const i of [...karten.keys()]) if (Math.abs(i - n) > 3) weg(i);
-    if (n !== akt) { akt = n; const hin = seite % 2; seite = 0; dreh -= Math.PI * 2 * Math.round(dreh / (Math.PI * 2)); if (hin) beiSeite?.(false); beiWechsel?.(n); }
+    if (n !== akt) { akt = n; const hin = seite % 2; seite = 0; dreh -= Math.PI * 2 * Math.round(dreh / (Math.PI * 2)); if (hin) beiSeite?.(false); beiTon?.('blaettern'); beiWechsel?.(n); }
     for (const [i, k] of karten) { lage(k, i, dt); if (k.gravur.value < 1.2 && (i === akt)) k.gravur.value = Math.min(1.2, k.gravur.value + dt * 0.62); }
     szene.environmentRotation.set(ny * 0.3, nx * 0.9 + Math.sin(zeit * 0.21) * 0.5 * (ruhig.matches ? 0 : 1) + blitz * 2.4, 0);
     glanz.position.set(nx * 3.2, 1.4 - ny * 2.4, 3.6); glanz.intensity = 12 + blitz * 45;
@@ -249,10 +235,10 @@ export function buehne(canvas, { beiWechsel, beiSeite }) {
   }
   const mal = () => renderer.render(szene, kamera);
   function schleife(t) { if (!laeuft) return; const dt = Math.min(0.05, (t - letzte) / 1000 || 0.016); letzte = t; schritt(dt); mal(); requestAnimationFrame(schleife); }
-  function an() { if (!laeuft && sichtbar && !document.hidden && !globalThis.__standbild) { laeuft = true; letzte = performance.now(); requestAnimationFrame(schleife); } } const aus = () => { laeuft = false; };
+  function an() { if (!laeuft && sichtbar && !document.hidden && !globalThis.__standbild && !globalThis.__film) { laeuft = true; letzte = performance.now(); requestAnimationFrame(schleife); } } const aus = () => { laeuft = false; };
   document.addEventListener('visibilitychange', () => (document.hidden ? aus() : an()));
   new IntersectionObserver((e) => { sichtbar = e[0].isIntersecting; sichtbar ? an() : aus(); }).observe(canvas);
-  new ResizeObserver(() => { groesse(); if (!laeuft) mal(); }).observe(canvas);
+  new ResizeObserver(() => { if (globalThis.__film) return; groesse(); if (!laeuft) mal(); }).observe(canvas);
 
   // Pack öffnen: rütteln, aufreißen, Karten steigen heraus
   function filmSchritt(dt) {
@@ -279,19 +265,25 @@ export function buehne(canvas, { beiWechsel, beiSeite }) {
   canvas.addEventListener('pointerup', los); canvas.addEventListener('pointercancel', los); canvas.addEventListener('pointerleave', () => { if (!griff) { zx = 0; zy = 0; } });
 
   const api = {
-    auftakt(name, zeichen, claim, fertig) { if (auftakt) auftaktEnde(); for (const i of [...karten.keys()]) weg(i); daten = []; if (pack) szene.remove(pack.g); film = null; const k = new Karte(w, { name, zeichen, claim, marke: true }, 'Silber'); k.gravur.value = -0.25; k.st.forEach((q) => { q.visible = false; }); szene.add(k.gruppe); szene.environmentIntensity = 0; auftakt = { k, t: 0, fertig }; groesse(); schritt(0.001); an(); if (!laeuft) mal(); }, ueberspringen: () => auftaktEnde(),
+    auftakt(name, claim, fertig) { if (auftakt) auftaktEnde(); for (const i of [...karten.keys()]) weg(i); daten = []; if (pack) szene.remove(pack.g); film = null; const o = new Oeffnung(w, { name, claim, schrift: ANZEIGE, text: TEXT }); szene.add(o.halt); szene.environmentIntensity = 0; auftakt = { o, t: 0, fertig, gespielt: new Set(), toene: [['laser', ZEIT.schnitt[0]], ['schlag', ZEIT.fall], ['brennen', ZEIT.rillen[0]], ['glanz', ZEIT.name[1]], ['flug', ZEIT.flug[0] - 0.1]] }; groesse(); schritt(0.001); an(); if (!laeuft) mal(); }, ueberspringen: () => auftaktEnde(),
     laden(d, s) { if (pack) szene.remove(pack.g); film = null; tausch = null; for (const i of [...karten.keys()]) weg(i); daten = d; stufen = s.slice(); akt = 0; pos = posZiel = 0; seite = 0; dreh = -Math.PI * 1.4; drehV = 0; if (ruhig.matches) dreh = 0; blitz = 1; groesse(); ist(0); ist(1); beiWechsel?.(0); an(); if (!laeuft) { schritt(0.001); mal(); } },
     geh(i) { posZiel = klemm(i, 0, daten.length - 1); an(); },
-    umdrehen() { seite += 1; if (seite % 2) { const k = ist(akt); if (k && !ruhig.matches) k.gravur.value = -0.25; } beiSeite?.(seite % 2 === 1); an(); },
-    praegen(i = akt) { if (!karten.has(i) || i !== akt || tausch) { weg(i); return an(); } tausch = { i, stufe: stufen[i], t: 0 }; seite += seite % 2 ? 1 : 2; beiSeite?.(false); if (ruhig.matches) dreh = seite * Math.PI; an(); },
-    zeigStufe(s) { if (stufen[akt] === s || tausch) return; tausch = { i: akt, stufe: s, t: 0 }; seite += seite % 2 ? 1 : 2; beiSeite?.(false); if (ruhig.matches) dreh = seite * Math.PI; an(); },
-    pack(titel, fertig) { if (film) return; for (let i = 0; i < 4; i++) ist(i); pos = posZiel = 0; posV = 0; seite = 0; dreh = 0; beiSeite?.(false); pack = folienpack(w, titel); szene.add(pack.g); film = { t: 0, fertig }; for (const k of karten.values()) k.gruppe.visible = false; if (ruhig.matches) { film.t = 4.59; } an(); },
+    umdrehen() { seite += 1; beiTon?.('umdrehen'); if (seite % 2) { if (!ruhig.matches) setTimeout(() => seite % 2 && beiTon?.('gravieren'), 420); const k = ist(akt); if (k && !ruhig.matches) k.gravur.value = -0.25; } beiSeite?.(seite % 2 === 1); an(); },
+    praegen(i = akt) { if (!karten.has(i) || i !== akt || tausch) { weg(i); return an(); } tausch = { i, stufe: stufen[i], t: 0 }; beiTon?.('praegen'); seite += seite % 2 ? 1 : 2; beiSeite?.(false); if (ruhig.matches) dreh = seite * Math.PI; an(); },
+    zeigStufe(s) { if (stufen[akt] === s || tausch) return; tausch = { i: akt, stufe: s, t: 0 }; beiTon?.(s); seite += seite % 2 ? 1 : 2; beiSeite?.(false); if (ruhig.matches) dreh = seite * Math.PI; an(); },
+    pack(titel, fertig) { if (film) return; for (let i = 0; i < 4; i++) ist(i); pos = posZiel = 0; posV = 0; seite = 0; dreh = 0; beiSeite?.(false); pack = folienpack(w, titel); szene.add(pack.g); film = { t: 0, fertig }; if (!ruhig.matches) beiTon?.('pack'); for (const k of karten.values()) k.gruppe.visible = false; if (ruhig.matches) { film.t = 4.59; } an(); },
     // Einzelbild in beliebiger Größe, ohne dass es auf dem Schirm flackert
     bild(b, h, { index = akt, neig = [0.42, 0.2], luft = 1.5, hinten = false, y = 0 } = {}) {
       const alt = renderer.getPixelRatio(), [cw, ch] = [canvas.width / alt, canvas.height / alt], neu = !karten.has(index), k = ist(index), sicht = [...karten.values()].map((q) => [q, q.gruppe.visible]), g = k.gruppe, sp = g.position.clone(), sr = g.rotation.clone(), se = szene.environmentRotation.clone();
       for (const [q] of sicht) q.gruppe.visible = q === k; k.gruppe.visible = true; g.position.set(0, y, 0); g.rotation.set(-neig[1] * 0.42, neig[0] * 0.62 + (hinten ? Math.PI : 0), 0); k.takt(0.35); szene.environmentRotation.set(0.06, 0.42, 0); glanz.position.set(1.2, 2, 3.6); const gv = k.gravur.value; k.gravur.value = 1.2;
       renderer.setPixelRatio(1); renderer.setSize(b, h, false); rahmen(b / h, luft); mal(); const [c, q] = leinwand(b, h); q.drawImage(canvas, 0, 0);
       k.gravur.value = gv; g.position.copy(sp); g.rotation.copy(sr); szene.environmentRotation.copy(se); for (const [qq, v] of sicht) qq.gruppe.visible = v; renderer.setPixelRatio(alt); renderer.setSize(cw, ch, false); rahmen(cw / ch); if (neu && Math.abs(index - akt) > 2) weg(index); mal(); return c;
+    },
+    // Kamera für das Video: rechnet Pose für Pose in fester Größe, die normale Bühne pausiert solange
+    film(b, h, luft) {
+      const alt = renderer.getPixelRatio(), cw = canvas.width / alt, ch = canvas.height / alt, warAkt = akt, gehabt = new Set(karten.keys()); aus(); globalThis.__film = true; renderer.setPixelRatio(1); renderer.setSize(b, h, false); rahmen(b / h, luft);
+      return { bild(index, { ry = 0, rx = 0, z = 0, licht = 0, gravur = 1.2, t = 0 }) { const k = ist(index); for (const q of karten.values()) q.gruppe.visible = q === k; k.gruppe.position.set(0, 0, z); k.gruppe.rotation.set(rx, ry, 0); k.gravur.value = klemm(gravur, -0.25, 1.2); k.takt(t); szene.environmentRotation.set(0.06, 0.42 + Math.sin(licht) * 0.7, 0); glanz.position.set(1.2 + Math.sin(licht * 1.3) * 1.6, 2, 3.6); glanz.intensity = 14; mal(); return canvas; },
+        ende() { if (!globalThis.__film) return; globalThis.__film = false; for (const i of [...karten.keys()]) if (!gehabt.has(i)) weg(i); for (const q of karten.values()) q.gravur.value = 1.2; akt = warAkt; renderer.setPixelRatio(alt); renderer.setSize(cw, ch, false); rahmen(cw / ch); if (!laeuft) { schritt(0.001); mal(); } an(); } };
     },
     schritt(s, n = 1) { for (let i = 0; i < n; i++) schritt(s); mal(); }, neige(x, y) { zx = nx = x; zy = ny = y; }, get index() { return akt; }, stufe: () => stufen[akt], beschaeftigt: () => !!(film || auftakt)
   };
