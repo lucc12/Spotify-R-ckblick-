@@ -31,7 +31,7 @@ $('stufen').replaceChildren(...Object.entries(STUFEN).map(([s, w]) => el('button
 const hoch = () => { if (innerWidth < 940) $('buehne').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
 
 // Woher das gravierte Bild stammt. Ein eigenes Foto braucht keine Angabe.
-const gefunden = new Map(), quelle = (n) => eigenesFoto(n) || !fotoVon(n) ? null : gefunden.get(n) || q.stand?.bilder?.[n]?.quelle || null;
+const gespeichert = new Set(), gefunden = new Map(), quelle = (n) => eigenesFoto(n) || !fotoVon(n) ? null : gefunden.get(n) || q.stand?.bilder?.[n]?.quelle || null;
 let lauf = 0;
 function album() {
   const meins = ++lauf; $('albumtitel').textContent = satz.length === 1 ? 'Eine Karte hast du schon' : `${satz.length} Karten hast du schon`; $('sammlung').hidden = !satz.length;
@@ -59,13 +59,14 @@ function wechsel(neu, t) { if (neu === 'woche' || neu === 'monat') art = neu; z 
 $('zeitraum').onchange = (e) => { const [a, v] = e.target.value.split(':'); if (a === 'rang') { z = rangZeitraum(v); lade(); return; } a === 'alles' ? wechsel(a, Date.now()) : wechsel(a, Number(v) + 36e5); };
 
 // Fehlt zu einer Karte ein Bild, sucht das Gerät selbst danach
-let suche = 0;
+let suche = 0, vomTracker = Promise.resolve();
 async function nachladen() {
-  const meins = ++suche; if (q.demo) return; let neu = false; const fehlt = satz.filter((k) => !k.selten && !fotoVon(k.name));
+  const meins = ++suche; if (q.demo) return; await vomTracker; if (meins !== suche) return; // erst abwarten, was der Tracker schon hat
+  let neu = false; const fehlt = satz.filter((k) => !k.selten && !fotoVon(k.name));
   for (const k of fehlt) {
     if (meins !== suche) return; if (fotoVon(k.name)) continue; let e = await V.bildLesen(k.name);
-    if (!e || (!e.daten && Date.now() - e.t > 7 * 864e5)) { const s = q.plays.filter((p) => p.von.includes(k.name)), alben = [...new Set((rb.rang ? rb.songs : s).filter((p) => p.von[0] === k.name).map((p) => p.album).filter(Boolean))]; try { const b = await bildSuchen({ name: k.name, alben, lieder: k.songs }); e = { t: Date.now(), daten: b?.daten || null, quelle: b?.quelle }; await V.bildMerken(k.name, e); } catch { continue; } }
-    if (!e.daten || meins !== suche) continue; try { coverSetzen(k.name, await createImageBitmap(new Blob([e.daten]))); } catch { continue; } if (e.quelle) gefunden.set(k.name, e.quelle); neu = true; const i = satz.indexOf(k); if (B && i >= 0) { B.praegen(i); if (i === B.index) zeigKarte(i); }
+    if (!e || (!e.daten && Date.now() - e.t > 7 * 864e5)) { const s = q.plays.filter((p) => p.von.includes(k.name)), alben = [...new Set((rb.rang ? rb.songs : s).filter((p) => p.von[0] === k.name).map((p) => p.album).filter(Boolean))]; try { const b = await bildSuchen({ name: k.name, alben, lieder: k.songs }); if (fotoVon(k.name)) continue; e = { t: Date.now(), daten: b?.daten || null, quelle: b?.quelle }; await V.bildMerken(k.name, e); } catch { continue; } }
+    if (!e.daten || meins !== suche) continue; try { coverSetzen(k.name, await createImageBitmap(new Blob([e.daten]))); } catch { continue; } if (e.quelle) gefunden.set(k.name, e.quelle); gespeichert.add(k.name); neu = true; const i = satz.indexOf(k); if (B && i >= 0) { B.praegen(i); if (i === B.index) zeigKarte(i); }
   }
   if (neu && meins === suche) album();
 }
@@ -91,9 +92,9 @@ $('sichern').onclick = () => bild.toBlob(async (blob) => {
 const wahl = ausschnitt($('schnitt'), $('zoom')); let fuer = 0;
 $('foto').onclick = () => { fuer = B.index; $('datei').value = ''; $('datei').click(); };
 $('datei').onchange = async () => { const f = $('datei').files[0]; if (!f) return; $('fotofuer').textContent = satz[fuer].name; $('fototext').textContent = 'Schieb das Bild zurecht. So wird es ins Metall graviert.'; $('fotodlg').showModal(); try { await wahl.oeffnen(f); $('praegen').disabled = false; } catch { $('praegen').disabled = true; $('fototext').textContent = 'Das Bild lässt sich hier nicht öffnen. Nimm ein JPG, PNG oder einen Screenshot.'; } };
-$('praegen').onclick = () => { fotoSetzen(satz[fuer].name, wahl.ergebnis()); $('fotodlg').close(); hoch(); B.praegen(fuer); zeigKarte(B.index); album(); };
+$('praegen').onclick = () => { V.fotoMerken(satz[fuer].name, fotoSetzen(satz[fuer].name, wahl.ergebnis())); V.behalten(); $('fotodlg').close(); hoch(); B.praegen(fuer); zeigKarte(B.index); album(); };
 $('fotozu').onclick = () => $('fotodlg').close();
-$('fotoweg').onclick = () => { const i = B.index; fotoWeg(satz[i].name); hoch(); B.praegen(i); zeigKarte(i); album(); };
+$('fotoweg').onclick = () => { const i = B.index; fotoWeg(satz[i].name); V.fotoMerken(satz[i].name, null); hoch(); B.praegen(i); zeigKarte(i); album(); };
 
 // ---------- Heute ----------
 function zeigHeute() {
@@ -197,16 +198,18 @@ $('ueber').onclick = () => B?.ueberspringen();
 // ---------- Start ----------
 async function holen(erst = true) {
   const eigen = await V.exportLesen(); let alt = eigen;
+  // Gespeicherte Bilder zuerst, dann stehen sie schon auf der ersten Karte
+  if (erst && !VORSCHAU && V.schluessel()) { V.behalten(); await Promise.all((await V.bilderAlle()).map(async ([n, b]) => { try { coverSetzen(n, await createImageBitmap(new Blob([b.daten]))); if (b.quelle) gefunden.set(n, b.quelle); gespeichert.add(n); } catch {} })); }
   if (!VORSCHAU && V.schluessel() && konf.repo) try {
     kennung = await V.kennung(); const d = await V.laden(konf); if (d) { alt = V.vereinen(d.alt, eigen); const plays = vorbereiten(V.zusammen(d.plays, alt)); q = { demo: !plays.length && !d.stand.rang, plays, stand: d.stand, lokal: eigen.length, fern: d.alt.length, alt: alt.length, altAb: alt[0]?.t };
-      if (erst && !q.demo) d.bilder(Object.keys(d.stand.bilder)).then((l) => { if (!l.length) return; for (const [n, b] of l) coverSetzen(n, b); if (B && satz.length) { satz.forEach((k, i) => { if (i !== B.index) B.praegen(i); }); if (!B.beschaeftigt()) B.praegen(B.index); zeigKarte(B.index); album(); } }); if (!q.demo) return; }
+      if (erst && !q.demo) vomTracker = d.bilder(Object.keys(d.stand.bilder).filter((n) => !gespeichert.has(n))).then((l) => { if (!l.length) return; for (const [n, b, w] of l) { coverSetzen(n, b); if (w) gefunden.set(n, w); } if (B && satz.length) { satz.forEach((k, i) => { if (i !== B.index) B.praegen(i); }); if (!B.beschaeftigt()) B.praegen(B.index); zeigKarte(B.index); album(); } }); if (!q.demo) return; }
   } catch (e) { q.fehler = e instanceof TypeError ? 'Keine Verbindung. Prüf dein Internet.' : e.message; }
   if (alt.length && !VORSCHAU) q = { ...q, demo: false, plays: vorbereiten(alt), lokal: eigen.length, alt: alt.length, altAb: alt[0].t }; else q = { ...q, demo: true, plays: vorbereiten(demoPlays(BSP.LIEDER)) };
 }
 let nachricht = null;
 const bereit = (async () => {
   if (!VORSCHAU) { konf = await V.konfig(); if (V.ausAdresse()) nachricht = 'Dieses Gerät ist jetzt dabei.'; try { if (await V.rueckkehr(konf)) nachricht = 'Bei Spotify angemeldet.'; } catch (e) { nachricht = e.message; } }
-  await holen(); await fotosLaden([...new Set(q.plays.flatMap((p) => p.von))]); zeigHeute(); entdecken(); hinweis(); $('verbindung').hidden = VORSCHAU; if (q.plays.length && !q.plays.some((p) => p.t >= z.von)) z = zeitraum(art, q.plays.at(-1).t);
+  await holen(); { const sicher = await V.fotosAlle(); await fotosLaden([...new Set([...q.plays.flatMap((p) => p.von), ...sicher.keys()])], sicher); } zeigHeute(); entdecken(); hinweis(); $('verbindung').hidden = VORSCHAU; if (q.plays.length && !q.plays.some((p) => p.t >= z.von)) z = zeitraum(art, q.plays.at(-1).t);
 })();
 const schriften = Promise.all(['800 40px "Barlow Condensed"', '700 40px "Barlow Condensed"', '600 40px "Hanken Grotesk Variable"'].map((f) => document.fonts.load(f, 'Paß')));
 Promise.race([schriften, new Promise((r) => setTimeout(r, 2500))]).then(async () => {
