@@ -14,12 +14,12 @@ export const schluessel = () => merk.lies('schluessel');
 export const geraeteLink = () => `${rueckadresse()}#geraet=${schluessel()}`;
 export function schluesselSetzen(eingabe) { const s = eingabe.trim().replace(/^.*#geraet=/, ''); if (!/^[\w-]{43}$/.test(s)) return false; return merk.setz('schluessel', s); }
 export function ausAdresse() { const m = location.hash.match(/^#geraet=([\w-]{43})$/); if (!m) return false; history.replaceState(null, '', rueckadresse()); return schluesselSetzen(m[1]); }
-export const abmelden = () => { for (const k of ['schluessel', 'login', 'code']) merk.setz(k, null); };
+export const abmelden = () => { for (const k of ['schluessel', 'login', 'code', 'codealt', 'verbunden']) merk.setz(k, null); };
 
 // ---------- Anmeldung bei Spotify (PKCE, ohne eigenen Server) ----------
 export async function anmelden(k, name) {
   const v = b64(zufall(48)), state = b64(zufall(12)); merk.setz('login', JSON.stringify({ v, state, name: name.trim() }));
-  location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({ client_id: k.clientId, response_type: 'code', redirect_uri: rueckadresse(), scope: 'user-read-recently-played', state, code_challenge_method: 'S256', code_challenge: b64(await crypto.subtle.digest('SHA-256', text(v))) });
+  location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({ client_id: k.clientId, response_type: 'code', redirect_uri: rueckadresse(), scope: 'user-read-recently-played user-top-read', state, code_challenge_method: 'S256', code_challenge: b64(await crypto.subtle.digest('SHA-256', text(v))) });
 }
 // Kommt man von Spotify zurück, entsteht hier der Verbindungscode. Nur der Tracker kann ihn lesen.
 export async function rueckkehr(k) {
@@ -29,7 +29,7 @@ export async function rueckkehr(k) {
   const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: rueckadresse(), client_id: k.clientId, code_verifier: l.v }) }), j = await r.json().catch(() => ({}));
   if (!j.refresh_token) throw new Error('Spotify hat die Anmeldung nicht angenommen. Prüf in deiner Spotify-App die Redirect URI und versuch es noch einmal.');
   if (!schluessel()) merk.setz('schluessel', b64(zufall(32)));
-  const code = await verpacken(k.pub, { r: j.refresh_token, k: schluessel(), n: l.name }); merk.setz('code', code); return code;
+  const code = await verpacken(k.pub, { r: j.refresh_token, k: schluessel(), n: l.name }); merk.setz('code', code); merk.setz('codealt', merk.lies('verbunden') || ''); return code;
 }
 export async function verpacken(pub, inhalt) {
   const p = { name: 'ECDH', namedCurve: 'P-256' }, eigen = await crypto.subtle.generateKey(p, false, ['deriveBits']), fremd = await crypto.subtle.importKey('raw', roh(pub), p, false, []);
@@ -45,11 +45,20 @@ export async function laden(k) {
   const basis = `${k.daten || `https://raw.githubusercontent.com/${k.repo}/daten`}/${id}/`;
   const hol = async (d) => { const r = await fetch(basis + d, { cache: 'no-cache' }); if (r.status === 404) return null; if (!r.ok) throw new Error('GitHub antwortet gerade nicht. Versuch es gleich noch einmal.'); const b = new Uint8Array(await r.arrayBuffer()); return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, aes, b.subarray(12)); };
   const json = async (d) => { const b = await hol(d); return b && JSON.parse(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text()); };
-  const stand = await json('stand.bin'); if (!stand) return null; merk.setz('code', null);
+  const stand = await json('stand.bin'); if (!stand) return null; if (String(stand.verbunden) !== (merk.lies('codealt') ?? '')) merk.setz('code', null); merk.setz('verbunden', String(stand.verbunden)); // neue Verbindung heißt: Code ist angekommen
+  const alt = await json('alt.bin').catch(() => null);
   const plays = (await Promise.all(stand.monate.map((m) => json(m + '.bin')))).filter(Boolean).flatMap((d) => d.plays.map(([t, l]) => { const [titel, von, album, sek] = d.lieder[l]; return { t: t * 1000, id: /^\w{22}$/.test(l) ? l : null, titel, von, album, sek }; }));
   const bilder = (namen) => Promise.all(namen.filter((n) => stand.bilder[n]?.datei).map(async (n) => { try { const b = await hol(stand.bilder[n].datei); return b && [n, await createImageBitmap(new Blob([b]))]; } catch { return null; } })).then((l) => l.filter(Boolean));
-  return { stand, plays, bilder };
+  return { stand, plays, bilder, alt: alt ? alt.plays.map(([t, l, sek]) => { const [titel, von, album] = alt.lieder[l]; return { t: t * 1000, id: /^\w{22}$/.test(l) ? l : null, titel, von, album, sek, genau: true }; }) : [] };
 }
+// Eingelesener Verlauf als verschlüsselte Datei, damit alle Geräte ihn bekommen
+export async function altPacken(liste) {
+  const lieder = {}, nr = new Map(), plays = liste.map((p) => { const k = p.id || `${p.titel}|${p.von[0]}`; if (!nr.has(k)) { nr.set(k, 1); lieder[k] = [p.titel, p.von, p.album, p.sek]; } return [Math.floor(p.t / 1000), k, p.sek]; });
+  const zip = await new Response(new Blob([JSON.stringify({ lieder, plays })]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(), s = roh(schluessel()), iv = zufall(12), aes = await crypto.subtle.importKey('raw', s, 'AES-GCM', false, ['encrypt']);
+  return new Blob([iv, await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, aes, zip)], { type: 'application/octet-stream' });
+}
+export const kennung = async () => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', roh(schluessel()))), (x) => x.toString(16).padStart(2, '0')).join('').slice(0, 24);
+export const vereinen = (a, b) => [...new Map(a.concat(b).map((p) => [`${Math.floor(p.t / 6e4)}|${p.titel}`, p])).values()].sort((x, y) => x.t - y.t);
 
 // ---------- Datenexport von Spotify, bleibt auf dem Gerät ----------
 const db = () => new Promise((ok, nein) => { const r = indexedDB.open('karten', 1); r.onupgradeneeded = () => r.result.createObjectStore('export'); r.onsuccess = () => ok(r.result); r.onerror = () => nein(r.error); });
@@ -80,7 +89,7 @@ export async function exportEinlesen(dateien) {
   const teile = []; for (const f of dateien) teile.push(...(/\.zip$/i.test(f.name) ? await zipDateien(f) : [f]));
   const passend = teile.filter((f) => /(^|\/)(StreamingHistory|Streaming_History_Audio|endsong)[^/]*\.json$/i.test(f.name)); if (!passend.length) throw new Error('Darin ist kein Hörverlauf. Wähl die ZIP-Datei von Spotify oder die Dateien, die mit „StreamingHistory“ anfangen.');
   const neu = []; for (const f of passend) { let j; try { j = JSON.parse(await f.text()); } catch { throw new Error(`${f.name} lässt sich nicht lesen.`); } if (Array.isArray(j)) neu.push(...exportUmwandeln(j)); }
-  const alle = new Map((await exportLesen()).concat(neu).map((p) => [`${Math.floor(p.t / 6e4)}|${p.titel}`, p])), liste = [...alle.values()].sort((a, b) => a.t - b.t); await dbTu('readwrite', (s) => s.put(liste, 'plays')); return { anzahl: liste.length, ab: liste[0]?.t };
+  const liste = vereinen(await exportLesen(), neu); await dbTu('readwrite', (s) => s.put(liste, 'plays')); return { anzahl: liste.length, ab: liste[0]?.t };
 }
 // Ab dem ersten Play des Trackers zählt nur noch der Tracker, sonst wäre alles doppelt
 export const zusammen = (tracker, alt) => { const ab = tracker.reduce((a, p) => Math.min(a, p.t), Infinity); return alt.filter((p) => p.t < ab - 6e4).concat(tracker); };

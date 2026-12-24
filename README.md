@@ -19,6 +19,10 @@ Dein Wochen- und Monatsrückblick für Spotify als Sammelkarten aus Metall.
 
 Jede weitere Person muss im Spotify-Entwicklerbereich unter *User Management* eingetragen sein. Mehr als fünf erlaubt Spotify nicht.
 
+## Alles von früher
+
+Spotify gibt über die Schnittstelle nur die letzten 50 Songs heraus, dazu Ranglisten der letzten zwölf Monate ohne Play-Zahlen. Den kompletten Verlauf gibt es als Datenexport. Die App liest ihn ein und packt ihn verschlüsselt in eine Datei `alt.bin`, die im Zweig `daten` für alle Geräte liegt.
+
 ## Gut zu wissen
 
 - Spotify beendet jede Anmeldung nach sechs Monaten. Die App erinnert rechtzeitig daran.

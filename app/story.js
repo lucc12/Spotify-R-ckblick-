@@ -18,7 +18,7 @@ function grund({ z, name, claim, quellen = [] }, unter) {
   if (quellen.length) schreib(g, 'Fotos: ' + quellen.join(', '), 80, 1870, { gross: 22, breite: 920, farbe: '#8d9598' }); else schreib(g, claim, 1000, 1864, { gross: 28, farbe: '#8d9598', rechts: true });
   return [c, g];
 }
-function werte(g, rb, y) { [[zahl(rb.minuten), 'Minuten'], [zahl(rb.plays), rb.plays === 1 ? 'Play' : 'Plays'], [zahl(rb.kuenstler), 'Künstler']].forEach(([a, b], i) => { schreib(g, a, 80 + i * 330, y, { gewicht: 800, gross: 96, breite: 300, schrift: A }); schreib(g, b, 82 + i * 330, y + 46, { gross: 34, farbe: '#aeb5b8' }); }); }
+function werte(g, rb, y) { if (rb.rang) return schreib(g, 'Rangliste von Spotify', 80, y, { gross: 40, farbe: '#aeb5b8' }); [[zahl(rb.minuten), 'Minuten'], [zahl(rb.plays), rb.plays === 1 ? 'Play' : 'Plays'], [zahl(rb.kuenstler), 'Künstler']].forEach(([a, b], i) => { schreib(g, a, 80 + i * 330, y, { gewicht: 800, gross: 96, breite: 300, schrift: A }); schreib(g, b, 82 + i * 330, y + 46, { gross: 34, farbe: '#aeb5b8' }); }); }
 
 export function storyKuenstler(o) {
   const { rb, satz, B } = o, top = rb.top, [c, g] = grund(o, top.length < 5 ? 'Meine Top-Künstler' : 'Meine Top 5 Künstler');
@@ -27,7 +27,7 @@ export function storyKuenstler(o) {
     const [x, y, s, w, n] = platz[i], b = B.bild(690, 960, { index: satz.findIndex((k) => k.name === top[i].name), neig: [n, 0.16], luft: 1.16 });
     g.save(); g.translate(x, y); g.rotate(w * Math.PI / 180); g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = 60; g.shadowOffsetY = 26; g.drawImage(b, -345 * s, -480 * s, 690 * s, 960 * s); g.restore();
   }
-  top.forEach((k, i) => { const y = 1286 + i * 98; g.fillStyle = 'rgba(255,255,255,.16)'; if (i) g.fillRect(80, y - 72, 920, 2); schreib(g, String(i + 1), 80, y, { gewicht: 800, gross: i ? 68 : 84, schrift: A, farbe: i ? '#aeb5b8' : '#f0cd7c' }); schreib(g, k.name, 164, y, { gewicht: 800, gross: i ? 68 : 84, breite: 560, schrift: A }); schreib(g, `${zahl(k.plays)} ${k.plays === 1 ? 'Play' : 'Plays'}`, 1000, y - 4, { gross: 38, farbe: '#c3c9cb', rechts: true }); });
+  top.forEach((k, i) => { const y = 1286 + i * 98; g.fillStyle = 'rgba(255,255,255,.16)'; if (i) g.fillRect(80, y - 72, 920, 2); schreib(g, String(i + 1), 80, y, { gewicht: 800, gross: i ? 68 : 84, schrift: A, farbe: i ? '#aeb5b8' : '#f0cd7c' }); schreib(g, k.name, 164, y, { gewicht: 800, gross: i ? 68 : 84, breite: 560, schrift: A }); if (k.plays !== null) schreib(g, `${zahl(k.plays)} ${k.plays === 1 ? 'Play' : 'Plays'}`, 1000, y - 4, { gross: 38, farbe: '#c3c9cb', rechts: true }); });
   return c;
 }
 
@@ -44,7 +44,7 @@ function platte(g, x, y, w, h, art, name) {
 export function storySongs(o) {
   const top = o.rb.songs.slice(0, 5), [c, g] = grund(o, top.length < 5 ? 'Meine Top-Songs' : 'Meine Top 5 Songs'); let y = 330;
   top.forEach((s, i) => { const h = i ? 208 : 288, t = platte(g, 64, y, 952, h, ['Gold', 'Silber', 'Silber', 'Stahl', 'Stahl'][i], s.von[0]), m = y + h / 2, gr = i ? 150 : 216, x = i ? 190 : 226; schreib(g, String(i + 1), 100, m + gr * 0.355, { gewicht: 800, gross: gr, schrift: A, farbe: t });
-    schreib(g, s.titel, x, m - (i ? 12 : 18), { gewicht: 800, gross: i ? 76 : 104, breite: i ? 470 : 450, schrift: A, farbe: t }); schreib(g, s.von.join(', '), x + 2, m + (i ? 34 : 38), { gewicht: 700, gross: i ? 34 : 40, breite: 430, farbe: t }); schreib(g, `${zahl(s.plays)} ${s.plays === 1 ? 'Play' : 'Plays'}`, x + 2, m + (i ? 76 : 90), { gross: i ? 32 : 38, farbe: t }); y += h + 24; });
+    schreib(g, s.titel, x, m - (i ? 12 : 18), { gewicht: 800, gross: i ? 76 : 104, breite: i ? 470 : 450, schrift: A, farbe: t }); schreib(g, s.von.join(', '), x + 2, m + (i ? 34 : 38), { gewicht: 700, gross: i ? 34 : 40, breite: 430, farbe: t }); schreib(g, o.rb.rang ? s.album : `${zahl(s.plays)} ${s.plays === 1 ? 'Play' : 'Plays'}`, x + 2, m + (i ? 76 : 90), { breite: 430, gross: i ? 32 : 38, farbe: t }); y += h + 24; });
   werte(g, o.rb, 1684); return c;
 }
 export function storyKarte(o) { const [c, g] = grund(o, `${o.karte.name}, ${o.karte.titel}`); g.save(); g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 70; g.shadowOffsetY = 30; g.drawImage(o.B.bild(1080, 1400, { luft: 1.2, neig: [0.4, 0.16] }), 0, 250); g.restore(); werte(g, o.rb, 1700); return c; }

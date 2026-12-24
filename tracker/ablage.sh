@@ -10,8 +10,14 @@ holen)
   else git init -q -b daten daten; git -C daten remote add origin "$url"; fi
   git -C daten config user.name "Tracker"; git -C daten config user.email "41898282+github-actions[bot]@users.noreply.github.com" ;;
 sichern)
-  cd daten; git add -A; if git diff --cached --quiet 2>/dev/null; then echo "Nichts Neues."; exit 0; fi
-  heute=$(date -u +%F); letzter=$(git log -1 --format=%cd --date=format-local:%F 2>/dev/null || true)
-  if [ "$letzter" = "$heute" ]; then git commit -q --amend --reset-author -m "Stand $heute"; else git commit -q -m "Stand $heute"; fi
-  for i in 1 2 3 4 5; do git push -q --force origin daten && exit 0; sleep $((i * 4)); done; exit 1 ;;
+  cd daten; heute=$(date -u +%F)
+  for i in 1 2 3 4 5; do
+    # Wurde währenddessen ein alter Verlauf (alt.bin) hochgeladen, bleibt er erhalten
+    soll=""; if git fetch -q --depth 1 origin daten 2>/dev/null; then soll=$(git rev-parse FETCH_HEAD)
+      git ls-tree -r --name-only "$soll" | grep '/alt\.bin$' | while read -r f; do if [ -d "$(dirname "$f")" ]; then git show "$soll:$f" > "$f"; fi; done || true; fi
+    git add -A; if git diff --cached --quiet 2>/dev/null && [ "$(git rev-parse -q --verify HEAD || true)" = "$soll" ]; then echo "Nichts Neues."; exit 0; fi
+    letzter=$(git log -1 --format=%cd --date=format-local:%F 2>/dev/null || true)
+    if [ "$letzter" = "$heute" ]; then git commit -q --amend --allow-empty --reset-author -m "Stand $heute"; else git commit -q --allow-empty -m "Stand $heute"; fi
+    git push -q --force-with-lease="daten:$soll" origin daten && exit 0; sleep $((i * 4))
+  done; exit 1 ;;
 esac

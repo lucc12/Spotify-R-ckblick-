@@ -22,6 +22,7 @@ function welt({ items, abgelaufen = false, status = 200 }) {
     if (url.startsWith('https://accounts.spotify.com')) { const r = opt.body.get('refresh_token'); if (abgelaufen || r !== w.token) return j({ error: 'invalid_grant' }, 400); w.token = 'r' + (Number(r.slice(1)) + 1); return j({ access_token: 'zugriff', refresh_token: w.token }); }
     if (url.includes('recently-played')) return j({ items }, status);
     if (url.startsWith('https://api.spotify.com/v1/artists/')) return j({ images: [{ url: 'https://i.scdn.co/image/gross', width: 640 }, { url: 'https://i.scdn.co/image/klein', width: 160 }] });
+    if (url.includes('/v1/me/top/')) return w.top ? j({ items: url.includes('/artists') ? [{ name: 'Kalt', id: 'kid' }, { name: 'Mira', id: 'mid' }] : [{ name: 'Laut', id: B, artists: [{ name: 'Kalt', id: 'kid' }], album: { name: 'Einzeln' } }] }) : j({}, 403);
     if (url.startsWith('https://musicbrainz.org')) { const u = new URL(url), qs = u.searchParams.get('query') || '', mira = [{ name: 'Mira', artist: { id: 'mira', name: 'Mira' } }], kalt = [{ name: 'Kalt', artist: { id: 'kalt', name: 'Kalt' } }];
       if (u.pathname.endsWith('/release-group')) return j({ 'release-groups': qs.includes('Nacht') ? [{ id: 'falsch', title: 'Nachts', 'artist-credit': mira }, { id: 'gut', title: 'Nacht', 'artist-credit': mira }] : [] });
       if (u.pathname.endsWith('/recording')) return j({ recordings: qs.includes('Laut') && qs.includes('Kalt') ? [{ title: 'Laut', 'artist-credit': [{ name: 'Namensvetter', artist: { id: 'x', name: 'Namensvetter' } }], releases: [{ 'release-group': { id: 'falsch' } }] }, { title: 'Laut', 'artist-credit': kalt, releases: [{ 'release-group': { id: 'leer' } }] }] : [] });
@@ -89,3 +90,20 @@ test('Datenexport: beide Formate, ZIP, doppelte Zeit', async () => {
   const [f] = await V.zipDateien(new Blob([lok, n, klein, zen, n, end])); assert.equal(f.name, n.toString()); assert.equal(await f.text(), '[1,2]');
 });
 test('Geräte-Link', () => { assert.ok(V.schluesselSetzen('https://a.b/c/#geraet=' + K)); assert.ok(!V.schluesselSetzen('quatsch')); });
+test('Ranglisten von Spotify, auch ohne einen einzigen Play', async () => {
+  const o = neu(), id = kennung(Buffer.from(K, 'base64url')), k = Buffer.from(K, 'base64url'), st = () => new Ablage(o.ordner, tresor(GEHEIM)).lies(id, k, 'stand.bin'); await verbinden({ ...o, code: await code() });
+  const w = welt({ items: [] }); await lauf({ ...o, jetzt: 1000 }); assert.equal(st().rangFehlt, true); assert.equal(st().rang, undefined);
+  w.top = true; await lauf({ ...o, jetzt: 2000 }); const s = st(); assert.equal(s.rangFehlt, false); assert.deepEqual(s.rang.lang.kuenstler, ['Kalt', 'Mira']); assert.ok(s.bilder.Kalt.datei);
+  const r = S.rangRueckblick(s.rang.lang, S.rangZeitraum('lang')); assert.equal(r.karten[0].werte[2][0], 'Nr. 1'); assert.equal(r.karten[1].songs[0], 'Kein Song in deinen Top 50'); assert.equal(r.top[0].plays, null);
+});
+test('Alter Verlauf: packen, hochladen, auf jedem Gerät da, ohne Doppelte', async () => {
+  const o = neu(), id = kennung(Buffer.from(K, 'base64url')); await verbinden({ ...o, code: await code() }); welt({ items: [song(A, 'Leise', ['Mira'], 'Nacht', 200, '2026-12-03T20:00:00Z')] }); await lauf(o); speicher.set('karten-schluessel', K); assert.equal(await V.kennung(), id);
+  const konto = V.exportUmwandeln([{ endTime: '2025-03-01 12:34', artistName: 'Mira', trackName: 'Früher', msPlayed: 200000 }]), lang = V.exportUmwandeln([{ ts: '2025-03-01T12:34:20Z', ms_played: 200000, master_metadata_track_name: 'Früher', master_metadata_album_artist_name: 'Mira', spotify_track_uri: 'spotify:track:' + B }, { ts: '2017-05-01T10:00:00Z', ms_played: 100000, master_metadata_track_name: 'Erster', master_metadata_album_artist_name: 'Ur' }]), alle = V.vereinen(konto, lang); assert.equal(alle.length, 2);
+  (await import('node:fs')).writeFileSync(join(o.ordner, id, 'alt.bin'), Buffer.from(await (await V.altPacken(alle)).arrayBuffer())); await lauf(o); assert.ok(new Ablage(o.ordner, tresor(GEHEIM)).lies(id, Buffer.from(K, 'base64url'), 'stand.bin').bilder.Ur, 'auch für alte Künstler werden Bilder gesucht');
+  globalThis.fetch = async (u) => { const p = join(o.ordner, String(u).replace('https://daten/', '')); return existsSync(p) ? new Response(readFileSync(p)) : new Response('', { status: 404 }); }; const d = await V.laden({ daten: 'https://daten' }), l = V.zusammen(d.plays, d.alt); assert.deepEqual(l.map((x) => x.titel), ['Erster', 'Früher', 'Leise']); assert.equal(l[1].sek, 200);
+});
+test('Beim Neuanmelden bleibt der Code stehen, bis er im Tracker ist', async () => {
+  const o = neu(); await verbinden({ ...o, code: await code(), jetzt: 1000 }); welt({ items: [] }); await lauf(o); const daten = async (u) => { const p = join(o.ordner, String(u).replace('https://daten/', '')); return existsSync(p) ? new Response(readFileSync(p)) : new Response('', { status: 404 }); };
+  speicher.set('karten-code', 'neu'); speicher.set('karten-codealt', '1000'); globalThis.fetch = daten; await V.laden({ daten: 'https://daten' }); assert.equal(V.offenerCode(), 'neu');
+  await verbinden({ ...o, code: await code(), jetzt: 1005 }); welt({ items: [] }); await lauf(o); globalThis.fetch = daten; await V.laden({ daten: 'https://daten' }); assert.equal(V.offenerCode(), null);
+});
