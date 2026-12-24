@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Rille</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Rille">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="Dein Wochen- und Monatsrückblick als Sammelkarten aus Metall.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+@font-face{font-family:"Barlow Condensed";font-weight:700;src:url(fonts/barlow-condensed-latin-700-normal.woff2) format("woff2");font-display:block}
+@font-face{font-family:"Barlow Condensed";font-weight:800;src:url(fonts/barlow-condensed-latin-800-normal.woff2) format("woff2");font-display:block}
+@font-face{font-family:"Hanken Grotesk Variable";font-weight:100 900;src:url(fonts/hanken-grotesk-latin-wght-normal.woff2) format("woff2");font-display:swap}
+:root{color-scheme:dark;--bg:#000;--flaeche:#121416;--linie:#33383b;--ink:#f3f5f5;--leise:#aeb5b8;--metall:linear-gradient(100deg,#f7f8f8,#b4babc 42%,#eff1f1 68%,#a5abae)}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.45 "Hanken Grotesk Variable","Helvetica Neue",sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+h1,h2,h3,.zahl{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1;margin:0;letter-spacing:0}
+h2{font-size:30px}p{margin:0}button,a{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}button{cursor:pointer}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.leise{color:var(--leise);font-size:15px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script>try{if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!sessionStorage.getItem('auftakt')&&!/[?&]state=|#geraet=/.test(location.href))document.documentElement.classList.add('auftakt')}catch(e){}</script>
+</head>
+<body>
+<style>
+#app{display:grid;grid-template-columns:minmax(0,1fr);padding-bottom:96px}
+#buehne{position:relative;height:min(68svh,620px);min-height:430px;background:radial-gradient(95% 62% at 50% 50%,#3b4145 0,#1d2123 45%,#08090a 80%,#000 100%)}
+#buehne canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab;outline-offset:-4px}
+#buehne canvas:active{cursor:grabbing}
+.kopf{position:absolute;left:20px;right:20px;top:18px;display:flex;justify-content:space-between;align-items:center;pointer-events:none;z-index:1}
+.kopf>*{pointer-events:auto}.kopf h1{font-size:34px}
+.wahl{display:flex;gap:2px;padding:3px;background:#1b1e20;border-radius:24px}
+.wahl button{min-height:42px;padding:0 15px;border:0;border-radius:21px;background:none;font-weight:600}
+.wahl [aria-pressed=true]{background:#eceeee;color:#0a0b0c}
+.pfeil{position:absolute;top:50%;width:46px;height:46px;margin-top:-23px;border:0;border-radius:23px;background:none;display:none;place-items:center}
+.pfeil:hover{background:#ffffff1c}.pfeil[disabled]{opacity:.25;cursor:default}
+#laden{position:absolute;inset:0;display:grid;place-items:center;color:var(--leise)}
+@media (min-width:940px){#app{grid-template-columns:minmax(0,1.18fr) minmax(380px,1fr);max-width:none;padding:0;min-height:100svh}
+#buehne{position:sticky;top:0;height:100svh;max-height:none}.kopf{left:32px;right:32px;top:28px}.kopf h1{font-size:46px}.pfeil{display:grid}#zurueck{left:18px}#weiter{right:18px}}
+html.auftakt,html.auftakt body{overflow:hidden}
+.auftakt #buehne{position:fixed;inset:0;height:auto;max-height:none;min-height:0;z-index:20;background:radial-gradient(70% 45% at 50% 47%,#23282b,#0a0c0d 60%,#000)}
+.auftakt #buehne>:not(canvas){display:none}
+#ueber{position:fixed;inset:0;z-index:21;border:0;background:none;width:100%;outline:none}#ueber[hidden]{display:none}
+#blitz{position:fixed;inset:0;z-index:22;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 45%,#fff,#dfe4e6 45%,#8d9699);transition:opacity .75s cubic-bezier(.3,0,.2,1)}#blitz.hell{opacity:1;transition:none}
+.titel{position:relative;display:flex;align-items:center}.titel select{appearance:none;-webkit-appearance:none;border:0;background:none;color:inherit;font:800 34px/1.1 "Barlow Condensed","Arial Narrow",sans-serif;padding:6px 26px 6px 0;margin:0;min-height:44px;max-width:200px;text-overflow:ellipsis;cursor:pointer;field-sizing:content}.titel option{background:#121416;color:#f3f5f5;font:16px sans-serif}.titel svg{position:absolute;right:2px;pointer-events:none}
+@media (min-width:940px){.titel select{font-size:46px;max-width:360px;padding-right:34px}}
+</style>
+<button type="button" id="ueber" aria-label="Öffnung überspringen" hidden></button><div id="blitz"></div>
+<main id="app">
+<section id="buehne" aria-label="Deine Karten">
+<div class="kopf"><label class="titel"><select id="zeitraum" aria-label="Zeitraum wählen"></select><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label><div class="wahl" role="group" aria-label="Woche oder Monat"><button type="button" id="woche" aria-pressed="false">Woche</button><button type="button" id="monat" aria-pressed="true">Monat</button></div></div>
+<p id="laden">Karten werden geprägt</p>
+<canvas id="leinwand" tabindex="0" aria-label="Drehbare Karte. Pfeiltasten blättern, Eingabetaste dreht um."></canvas>
+<button type="button" class="pfeil" id="zurueck" aria-label="Vorherige Karte"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+<button type="button" class="pfeil" id="weiter" aria-label="Nächste Karte"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+</section>
+
+<style>
+#inhalt{padding:6px 20px 24px;width:100%;max-width:640px;margin:0 auto}
+#inhalt>section{display:grid;gap:30px}#inhalt>section[hidden]{display:none}
+.reihe{display:flex;gap:10px}.reihe>*{flex:1}
+.knopf{min-height:52px;padding:0 14px;border:1.5px solid #595f63;border-radius:8px;background:none;font-weight:700;text-align:center;text-decoration:none;display:grid;place-items:center}
+.knopf:hover{border-color:#fff}.voll{border:0;background:var(--metall);color:#0a0b0c}
+.text{min-height:44px;border:0;background:none;color:var(--leise);font-weight:600;text-decoration:underline;text-underline-offset:3px;justify-self:center}.text[hidden]{display:none}.knopf[disabled]{opacity:.4;cursor:default}
+.balken{height:8px;border-radius:4px;background:#24282a;overflow:hidden;margin-top:10px}.balken i{display:block;height:100%;border-radius:4px;background:var(--metall);transition:width .6s cubic-bezier(.3,1.2,.4,1)}
+.zwei{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.stufen{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.stufen button{min-height:74px;padding:9px 10px;border:2px solid transparent;border-radius:8px;text-align:left;line-height:1.15;font-weight:700;color:#0c0d0e;display:flex;flex-direction:column;justify-content:space-between}
+.stufen small{font-size:14px;font-weight:600}.stufen [aria-pressed=true]{outline:2.5px solid #fff;outline-offset:2.5px}
+.stufen [data-s=Stahl]{background:linear-gradient(115deg,#747b7e,#b2b8bb 40%,#848b8e 70%,#a3aaad)}.stufen [data-s=Silber]{background:linear-gradient(115deg,#b9bfc2,#fff 35%,#c5e2de 55%,#d8cfe8 75%,#f1f3f3)}
+.stufen [data-s=Gold]{background:linear-gradient(115deg,#b28f45,#f7e8b8 38%,#c5a052 68%,#ecd694)}.stufen [data-s=Schwarz]{background:linear-gradient(115deg,#0c0d0f,#33403f 35%,#141518 55%,#3a3346 78%,#101113);color:#f3f5f5;border-color:#50565a}
+.album{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:14px}
+.album button{padding:0;border:0;background:#0b0c0d;border-radius:8px;aspect-ratio:5/7;overflow:hidden;position:relative}.album img{width:100%;height:100%;object-fit:cover;display:block}
+.album [aria-current=true]{outline:2px solid #fff;outline-offset:2px}
+.selten{display:grid;gap:0;margin-top:10px}.selten div{padding:14px 0;border-top:1px solid var(--linie)}.selten strong{font-size:18px}.selten .balken{padding:0;border:0}.selten .zwei{padding:0;border:0}
+#hinweis:not([hidden]){display:grid;gap:12px;padding-bottom:26px;border-bottom:1px solid var(--linie)}
+.namen{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.namen button{border:1.5px solid #595f63;border-radius:8px;background:none;padding:12px;text-align:left;display:grid;gap:4px;align-content:start}.namen button:hover{border-color:#fff}.namen strong{font:800 26px/1 "Barlow Condensed","Arial Narrow",sans-serif}.namen .leise{font-size:14px;line-height:1.35}
+.rbmin{font-size:92px;line-height:.9;margin-top:14px}.rbzahlen{display:flex;gap:28px;margin-top:18px}.rbzahlen div{display:grid;gap:2px}.rbzahlen .zahl{font-size:34px}
+</style>
+<div id="inhalt">
+<section id="t-karten">
+<div id="hinweis" hidden></div>
+<div><div class="zwei"><h2 id="wer">Karten</h2><span class="leise" id="stand"></span></div><p id="fort" style="margin-top:6px"></p><div class="balken"><i id="fortb" style="width:0"></i></div><p class="leise" id="leer" hidden>In diesem Zeitraum ist nichts gelaufen. Oben links kannst du einen anderen wählen.</p></div>
+<div style="display:grid;gap:10px"><div class="reihe"><button type="button" class="knopf voll" id="oeffnen">Pack öffnen</button><button type="button" class="knopf" id="drehen">Umdrehen</button></div><div class="reihe"><button type="button" class="knopf" id="foto">Foto eingravieren</button><button type="button" class="knopf" id="teilen">Bild für die Story</button></div><button type="button" class="text" id="fotoweg" hidden>Foto entfernen und Muster zeigen</button><input type="file" id="datei" accept="image/*" hidden></div>
+<div><h2 id="rbtitel"></h2><p class="zahl rbmin" id="rbmin"></p><p id="rbvor"></p><div class="rbzahlen" id="rbzahlen"></div><div class="std" id="rbstd"></div><div class="achse leise"><span>0 Uhr</span><span>6</span><span>12</span><span>18</span><span>24</span></div><p class="leise" id="rbuhr" style="margin-top:8px"></p></div>
+<div><h2>Vier Stufen</h2><p class="leise" style="margin-top:6px">Je öfter du jemanden im Monat hörst, desto edler wird die Karte. Tipp eine Stufe an und schau sie dir an.</p><div class="stufen" id="stufen"></div></div>
+<div id="sammlung"><h2 id="albumtitel">Deine Sammlung</h2><div class="album" id="album"></div></div>
+<div><h2>Seltene Karten</h2><div class="selten" id="selten"></div></div>
+<button type="button" class="knopf" id="verbindung" hidden>Verbindung und Daten</button><input type="file" id="export" accept=".zip,.json,application/zip,application/json" multiple hidden>
+</section>
+
+<style>
+.gross{font-size:clamp(120px,34vw,190px);line-height:.8;letter-spacing:-.02em}
+.ziel{display:grid;grid-template-columns:repeat(30,1fr);gap:3px;margin-top:22px}.ziel i{height:22px;background:#24282a}.ziel .an{background:var(--metall)}
+.std{display:flex;align-items:flex-end;gap:3px;height:120px;border-bottom:2px solid var(--linie);margin-top:16px}.std i{flex:1;background:var(--metall);min-height:2px}
+.zielw select{min-height:44px;margin-left:6px;padding:0 10px;border:1.5px solid #595f63;border-radius:8px;background:#121416;color:var(--ink);font:600 16px "Hanken Grotesk Variable",sans-serif}
+.achse{display:flex;justify-content:space-between;margin-top:6px}
+.tage{display:grid;gap:11px;margin-top:16px}.tage div{display:grid;grid-template-columns:34px 1fr 64px;align-items:center;gap:10px}.tage span:last-child{text-align:right}
+.tage b{display:grid;gap:3px}.tage b i{height:10px;border-radius:2px;background:var(--metall)}.tage b i+i{height:5px;background:#4b5256}
+</style>
+<section id="t-heute" hidden>
+<div><div class="zwei"><p>Heute gehört</p><label class="leise zielw">Ziel <select id="zielwahl"><option value="30">30 Min.</option><option value="60">1 Std.</option><option value="90">1,5 Std.</option><option value="120">2 Std.</option><option value="180">3 Std.</option></select></label></div><p class="zahl gross" id="min">42</p><p style="margin-top:14px;font-size:18px" id="zieltext"></p><div class="ziel" id="ziel"></div></div>
+<div><h2 id="serie"></h2><p class="leise" style="margin-top:6px">So viele Tage in Folge hast du dein Ziel geschafft.</p></div>
+<div><h2>Wann du heute gehört hast</h2><div class="std" id="std"></div><div class="achse leise"><span>0 Uhr</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>
+<div><h2 id="vergleich"></h2><p class="leise" style="margin-top:6px" id="vergleichtext"></p><div class="tage" id="tage"></div></div>
+<p class="leise">Spotify meldet nur ganze Songs. Die Minuten sind deshalb aus den Songlängen geschätzt, abgebrochene Songs kürzer.</p>
+</section>
+
+<style>
+.liste{margin:14px 0 0;padding:0;list-style:none}.liste li{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:66px;border-top:1px solid var(--linie)}
+.liste .zahl{font-size:28px}.liste a,.liste button{border:0;background:none;padding:8px 0;text-align:left;text-decoration:none;display:block;width:100%}.liste strong{font-size:18px;line-height:1.2;font-weight:700}.liste a:hover strong,.liste button:hover strong{text-decoration:underline}
+.sort{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.sort button{min-height:44px;padding:0 16px;border:1.5px solid #595f63;border-radius:22px;background:none;font-weight:600}.sort [aria-pressed=true]{background:#eceeee;color:#0a0b0c;border-color:#eceeee}
+.neu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+.neu a{position:relative;aspect-ratio:5/7;padding:16px;text-decoration:none;display:flex;flex-direction:column;justify-content:flex-end;background:linear-gradient(150deg,#1e2224,#0c0d0e 55%,#1a1d1f);clip-path:polygon(0 0,86% 0,100% 10%,100% 100%,14% 100%,0 90%);overflow:hidden}
+.neu svg{position:absolute;left:0;top:0;width:100%;height:auto;opacity:.75;transition:transform 1.2s}.neu a:hover svg{transform:rotate(24deg)}
+.neu h3{font-size:30px;padding-left:22px;overflow-wrap:anywhere}.neu span{padding:4px 0 0 22px}
+@media (min-width:940px){#inhalt{padding:104px 36px 48px;max-width:none;margin:0;border-left:1px solid #1d2022}.album{grid-template-columns:repeat(5,minmax(0,1fr))}.gross{font-size:190px}.neu{grid-template-columns:repeat(3,minmax(0,1fr))}.neu h3{font-size:24px}}
+</style>
+<section id="t-songs" hidden>
+<div><h2 id="songtitel"></h2><div class="sort" id="sort" role="group" aria-label="Sortieren"><button type="button" data-k="plays" aria-pressed="true">Meistgehört</button><button type="button" data-k="sek" aria-pressed="false">Minuten</button><button type="button" data-k="neu" aria-pressed="false">Neu entdeckt</button><button type="button" data-k="dauer" aria-pressed="false">Dauerbrenner</button></div><p class="leise" id="songtext" style="margin-top:12px"></p><ol class="liste" id="songs"></ol></div>
+</section>
+<section id="t-neu" hidden>
+<div><h2>Karten, die dir noch fehlen</h2><p class="leise" style="margin-top:6px" id="neutext"></p><div class="neu" id="neu"></div></div>
+</section>
+</div>
+</main>
+
+<style>
+#leiste{position:fixed;left:0;right:0;bottom:0;z-index:5;background:#0b0c0d;border-top:1px solid #24282a;display:flex;padding:6px 8px max(10px,env(safe-area-inset-bottom))}
+#leiste button{flex:1;min-height:50px;border:0;background:none;color:var(--leise);font-weight:600}#leiste [aria-selected=true]{color:#fff;font-weight:800;box-shadow:inset 0 3px 0 -0px #eceeee}
+@media (min-width:940px){#leiste{left:auto;top:0;bottom:auto;right:0;width:calc(100% * 1 / 2.18);min-width:380px;padding:18px 28px;border:0;border-left:1px solid #1d2022;background:#000}#leiste [aria-selected=true]{box-shadow:inset 0 -3px 0 0 #eceeee}}
+dialog{border:0;padding:0;background:#0f1113;color:var(--ink);border-radius:14px;width:min(420px,calc(100vw - 28px));max-height:94svh;overflow:auto}dialog::backdrop{background:#000c}
+#schnitt{width:100%;display:block;touch-action:none;cursor:grab;background:#1b1e20}#zoom{width:100%;height:44px;margin:0;accent-color:#eceeee}
+dialog div{padding:16px;display:grid;gap:12px}dialog img{width:100%;max-height:66svh;object-fit:contain;display:block;background:#000}
+</style>
+<nav id="leiste" role="tablist" aria-label="Bereiche"><button type="button" role="tab" data-t="karten" aria-selected="true">Karten</button><button type="button" role="tab" data-t="heute" aria-selected="false">Heute</button><button type="button" role="tab" data-t="songs" aria-selected="false">Songs</button><button type="button" role="tab" data-t="neu" aria-selected="false">Entdecken</button></nav>
+<dialog id="dlg" aria-label="Bild für die Story"><img id="vorschau" alt="Vorschau des Bildes"><div><p class="leise" id="dlgtext">1080 mal 1920 Pixel, passt genau in die Story.</p><div class="reihe" style="padding:0;display:flex"><button type="button" class="knopf voll" id="sichern">Speichern</button><button type="button" class="knopf" id="zu">Schließen</button></div></div></dialog>
+<dialog id="fotodlg" aria-labelledby="fotofuer"><canvas id="schnitt" tabindex="0" aria-label="Ausschnitt. Ziehen oder Pfeiltasten verschieben das Bild."></canvas><div><h2 id="fotofuer"></h2><p class="leise" id="fototext"></p><label class="leise">Größe<input type="range" id="zoom" min="1" max="5" step="0.01" value="1"></label><p class="leise">Das Foto bleibt auf deinem Gerät.</p><div class="reihe" style="padding:0;display:flex"><button type="button" class="knopf voll" id="praegen">Eingravieren</button><button type="button" class="knopf" id="fotozu">Abbrechen</button></div></div></dialog>
+<style>#kontoin{display:grid;gap:14px}.schritte{margin:0;padding:0 0 0 22px;display:grid;gap:22px}.schritte li{padding-left:4px}.schritte li>*{margin-top:8px}.schritte li>strong{display:block;margin:0}.kopier{padding:0!important;gap:8px!important}.kopier code{font:14px/1.4 ui-monospace,Menlo,monospace;overflow-wrap:anywhere;background:#1b1e20;padding:10px;border-radius:6px}.feld{display:grid;gap:6px;font-weight:600}.feld input{min-height:48px;padding:0 12px;border:1.5px solid #595f63;border-radius:8px;background:#000;color:var(--ink);font:500 16px "Hanken Grotesk Variable",sans-serif;width:100%}.meldung{background:#eceeee;color:#0a0b0c;font-weight:600;padding:12px;border-radius:8px}#konto{width:min(520px,calc(100vw - 28px))}#kontoin div{padding:0}</style>
+<dialog id="konto" aria-labelledby="kontotitel"><div><div class="zwei" style="display:flex;padding:0;align-items:center"><h2 id="kontotitel">Verbindung</h2><button type="button" class="text" id="kontozu">Schließen</button></div><div id="kontoin"></div></div></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

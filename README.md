@@ -1,1 +1,27 @@
-# Spotify-R-ckblick-
+# Rille
+
+Dein Wochen- und Monatsrückblick für Spotify als Sammelkarten aus Metall. Der Name ist vorläufig.
+
+## So funktioniert es
+
+- **App** (`app/`): läuft über GitHub Pages, ohne eigenen Server.
+- **Tracker** (`tracker/`): eine GitHub Action holt jede Stunde die letzten 50 Songs.
+- **Daten**: liegen verschlüsselt im Zweig `daten`. Ohne den Schlüssel auf deinem Gerät kann sie niemand lesen. Sichtbar ist nur, wie viele Personen verbunden sind und wann sich etwas ändert.
+- **Cover**: kommen aus dem Cover Art Archive, weil Spotify das Bearbeiten seiner Bilder verbietet. Eigene Fotos bleiben auf dem Gerät.
+
+## Einrichten
+
+1. Unter *Settings → Pages* als Quelle **GitHub Actions** wählen.
+2. Unter *Actions → App veröffentlichen* auf **Run workflow** tippen.
+3. Die App öffnen und auf **Mit Spotify verbinden** tippen. Sie führt durch den Rest.
+
+Jede weitere Person muss im Spotify-Entwicklerbereich unter *User Management* eingetragen sein. Mehr als fünf erlaubt Spotify nicht.
+
+## Gut zu wissen
+
+- Spotify beendet jede Anmeldung nach sechs Monaten. Die App erinnert rechtzeitig daran.
+- Wer mehr als 50 Songs hört, während der Tracker ausfällt, verliert die ältesten davon.
+- Das Secret `TRESOR` nie ändern, sonst müssen sich alle neu verbinden.
+- Person entfernen: *Actions → Person verbinden*, dort den Namen eintragen.
+
+Tests laufen mit `node --test`. Enthält three.js (MIT) sowie die Schriften Barlow Condensed und Hanken Grotesk (SIL OFL).

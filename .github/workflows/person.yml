@@ -1,0 +1,40 @@
+name: Person verbinden
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: Verbindungscode aus der App
+        required: false
+      entfernen:
+        description: Oder Name der Person, die raus soll
+        required: false
+permissions:
+  contents: write
+concurrency:
+  group: daten
+  cancel-in-progress: false
+env:
+  TZ: UTC
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  person:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TRESOR: ${{ secrets.TRESOR }}
+      LASTFM_KEY: ${{ secrets.LASTFM_KEY }}
+      SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
+      KONTAKT: ${{ github.server_url }}/${{ github.repository }}
+      CODE: ${{ inputs.code }}
+      NAME: ${{ inputs.entfernen }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, package-manager-cache: false }
+      - run: bash tracker/ablage.sh holen
+      - if: inputs.entfernen != ''
+        run: node tracker/tracker.mjs entfernen
+      - if: inputs.code != ''
+        run: node tracker/tracker.mjs verbinden && node tracker/tracker.mjs
+      - run: bash tracker/ablage.sh sichern
+        if: always()
